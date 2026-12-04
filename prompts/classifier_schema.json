@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TaskFlowSupportClassification",
+  "type": "object",
+  "required": ["category", "urgency", "order_ref", "summary"],
+  "additionalProperties": false,
+  "properties": {
+    "category": {
+      "type": "string",
+      "enum": ["order", "billing", "bug", "other"],
+      "description": "Primary support ticket category."
+    },
+    "urgency": {
+      "type": "string",
+      "enum": ["low", "medium", "high"],
+      "description": "Triage priority derived from customer impact."
+    },
+    "order_ref": {
+      "type": ["string", "null"],
+      "pattern": "^TF-[0-9]{4}$",
+      "description": "TaskFlow order ID if present in the message, otherwise null."
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Single-line concise summary of the support request."
+    }
+  }
+}
