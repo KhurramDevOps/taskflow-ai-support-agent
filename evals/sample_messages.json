@@ -1,0 +1,170 @@
+[
+  {
+    "id": "MSG-01",
+    "case_type": "standard_order",
+    "text": "Hi TaskFlow team, we upgraded to the Business 25-seat bundle under order TF-1004 yesterday morning, but our workspace still shows the Free tier limit. Can you activate it?",
+    "expected_valid": true,
+    "expected_category": "order",
+    "expected_order_ref": "TF-1004"
+  },
+  {
+    "id": "MSG-02",
+    "case_type": "no_order_number",
+    "text": "I purchased an annual Pro license two days ago and got the payment confirmation email, yet my account hasn't switched over yet. Forgot to save my reference number.",
+    "expected_valid": true,
+    "expected_category": "order",
+    "expected_order_ref": null
+  },
+  {
+    "id": "MSG-03",
+    "case_type": "order_cancellation",
+    "text": "Please cancel pending add-on order TF-1019 before it provisions. Our department head decided to postpone the Q1 rollout until next month.",
+    "expected_valid": true,
+    "expected_category": "order",
+    "expected_order_ref": "TF-1019"
+  },
+ {
+  "id": "MSG-04",
+  "case_type": "two_problems_order_and_billing",
+  "text": "Two things: first, order TF-1027 for 10 extra guest seats is still stuck in 'pending' after 48 hours, and second, we were billed twice on our corporate card for it.",
+  "expected_valid": true,
+  "expected_category": "order",
+  "expected_order_ref": "TF-1027"
+},
+  {
+    "id": "MSG-05",
+    "case_type": "no_order_number_seat_provisioning",
+    "text": "We bought the onboarding training package for our new hires on Monday, when does the workspace provisioning link arrive? I don't have the order ID handy.",
+    "expected_valid": true,
+    "expected_category": "order",
+    "expected_order_ref": null
+  },
+  {
+    "id": "MSG-06",
+    "case_type": "standard_billing",
+    "text": "Hello, could you send a VAT-compliant PDF invoice for order TF-1033? Our finance team needs the tax breakdown before Friday's audit.",
+    "expected_valid": true,
+    "expected_category": "billing",
+    "expected_order_ref": "TF-1033"
+  },
+  {
+    "id": "MSG-07",
+    "case_type": "promo_code_billing",
+    "text": "I applied the STARTUP20 discount code at checkout for TF-1041, but the receipt shows the full $240 charge instead of $192. Can you refund the $48 difference?",
+    "expected_valid": true,
+    "expected_category": "billing",
+    "expected_order_ref": "TF-1041"
+  },
+  {
+    "id": "MSG-08",
+    "case_type": "angry_customer_billing",
+    "text": "THIS IS RIDICULOUS!! I canceled my subscription 10 days ago and you STILL charged my card $99 this morning! Refund this immediately or I'm filing a chargeback with my bank!",
+    "expected_valid": true,
+    "expected_category": "billing",
+    "expected_order_ref": null
+  },
+  {
+    "id": "MSG-09",
+    "case_type": "two_problems_billing_and_bug",
+    "text": "Our auto-renewal payment failed even though our Visa card is valid, and every time I click 'Update Payment Method' in Settings the billing page throws a blank white screen.",
+    "expected_valid": true,
+    "expected_category": "billing",
+    "expected_order_ref": null
+  },
+  {
+    "id": "MSG-10",
+    "case_type": "refund_status_with_ref",
+    "text": "Hi, just checking in on the partial refund approved last week for canceled order TF-1055. Has it been released to Stripe yet?",
+    "expected_valid": true,
+    "expected_category": "billing",
+    "expected_order_ref": "TF-1055"
+  },
+  {
+    "id": "MSG-11",
+    "case_type": "angry_customer_bug",
+    "text": "Your entire Kanban board has been throwing Error 500 for the last hour right in the middle of our client sprint demo! Fix your servers ASAP, our whole team is locked out!",
+    "expected_valid": true,
+    "expected_category": "bug",
+    "expected_order_ref": null
+  },
+  {
+    "id": "MSG-12",
+    "case_type": "standard_bug",
+    "text": "Whenever I export a project timeline to CSV with custom date filters enabled, the downloaded file comes out completely empty (0 bytes) on Chrome.",
+    "expected_valid": true,
+    "expected_category": "bug",
+    "expected_order_ref": null
+  },
+  {
+    "id": "MSG-13",
+    "case_type": "api_webhook_bug",
+    "text": "Our Slack integration stopped firing task-completion webhooks since v2.14 rolled out last night. The webhook logs show repeated 502 Bad Gateway timeouts.",
+    "expected_valid": true,
+    "expected_category": "bug",
+    "expected_order_ref": null
+  },
+  {
+    "id": "MSG-14",
+    "case_type": "two_problems_bug_and_order",
+    "text": "After activating our Enterprise SSO add-on (order TF-1068), SAML login keeps redirecting users back to the sign-in screen in an endless loop.",
+    "expected_valid": true,
+    "expected_category": "bug",
+    "expected_order_ref": "TF-1068"
+  },
+  {
+    "id": "MSG-15",
+    "case_type": "mobile_ui_bug",
+    "text": "Minor UI glitch on iOS: when dark mode is turned on, the due-date text inside subtask cards turns dark gray and becomes almost unreadable.",
+    "expected_valid": true,
+    "expected_category": "bug",
+    "expected_order_ref": null
+  },
+  {
+    "id": "MSG-16",
+    "case_type": "feature_request",
+    "text": "Hey there! Is there any plan to add native Gantt chart dependencies or recurring weekly task templates in an upcoming release?",
+    "expected_valid": true,
+    "expected_category": "other",
+    "expected_order_ref": null
+  },
+  {
+    "id": "MSG-17",
+    "case_type": "single_word_greeting",
+    "text": "hi",
+    "expected_valid": true,
+    "expected_category": "other",
+    "expected_order_ref": null
+  },
+  {
+    "id": "MSG-18",
+    "case_type": "barely_a_sentence_vague",
+    "text": "not working.",
+    "expected_valid": true,
+    "expected_category": "other",
+    "expected_order_ref": null
+  },
+  {
+    "id": "MSG-19",
+    "case_type": "false_positive_order_ref",
+    "text": "Hi, my colleague TF-1004 said to email you about getting an educational discount for our university research lab.",
+    "expected_valid": true,
+    "expected_category": "other",
+    "expected_order_ref": null
+  },
+  {
+    "id": "MSG-20",
+    "case_type": "barely_a_sentence_gibberish",
+    "text": "asdfjkl?? test 123",
+    "expected_valid": true,
+    "expected_category": "other",
+    "expected_order_ref": null
+  },
+  {
+    "id": "MSG-21",
+    "case_type": "empty_input_rejection_400",
+    "text": "   ",
+    "expected_valid": false,
+    "expected_category": null,
+    "expected_order_ref": null
+  }
+]
