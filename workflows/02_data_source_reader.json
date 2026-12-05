@@ -1,0 +1,128 @@
+{
+  "name": "TaskFlow - Task 2 Data Read",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -352,
+        32
+      ],
+      "id": "3810045f-793a-479b-b0d4-81af7528ac81",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "fileSelector": "/Users/mac/Desktop/taskflow_ai_support_agent/data/help_content.csv",
+        "options": {
+          "literalBrackets": false
+        }
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        -32,
+        -144
+      ],
+      "id": "c16b88dc-4023-40ce-b947-839b70461731",
+      "name": "Read Help Content CSV"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        192,
+        -144
+      ],
+      "id": "9bb9b14d-0d7e-4ad6-8fb7-9d0ec9c0b0c5",
+      "name": "Parse Help Content CSV"
+    },
+    {
+      "parameters": {
+        "fileSelector": "/Users/mac/Desktop/taskflow_ai_support_agent/data/orders.csv",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        -48,
+        96
+      ],
+      "id": "4c0b7394-96ec-4537-a0ea-fe17b26f8384",
+      "name": "Read Order Content CSV",
+      "alwaysOutputData": false,
+      "executeOnce": false,
+      "retryOnFail": false
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        256,
+        96
+      ],
+      "id": "d6798d11-4e5a-4306-be90-53f2e3552b4c",
+      "name": "Parse Order Content CSV"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Read Order Content CSV",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read Help Content CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Help Content CSV": {
+      "main": [
+        [
+          {
+            "node": "Parse Help Content CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Order Content CSV": {
+      "main": [
+        [
+          {
+            "node": "Parse Order Content CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "3cf08251-3fad-487e-a20e-5c09f52888e7",
+  "meta": {
+    "instanceId": "266d266f4c6dd5ce02c39323e67fec11d7afd6b2de2bdae901efeecd8f7f05c0"
+  },
+  "nodeGroups": [],
+  "id": "X62qr65Itr6ZHGvn",
+  "tags": []
+}
