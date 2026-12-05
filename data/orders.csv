@@ -1,0 +1,26 @@
+order_id,customer_name,customer_email,plan,status,amount_usd,last_update,notes
+ORD-1001,Alex Rivera,alex.rivera@example.com,Starter,active,29.00,2026-12-09T07:00:00Z,Workspace provisioned and billing active
+ORD-1002,Maya Chen,maya.chen@example.com,Team,pending_payment,199.00,2026-12-03T19:00:00Z,Awaiting 3D Secure card confirmation
+ORD-1003,Liam Patel,liam.patel@example.com,Pro,processing,79.00,2026-12-08T15:00:00Z,Provisioning workspace cluster and webhooks
+ORD-1004,Priya Brooks,priya.brooks@example.com,Starter,failed,29.00,2026-12-01T18:00:00Z,Payment gateway timeout during checkout
+ORD-1005,Noah Alvarez,noah.alvarez@example.com,Starter,cancelled,29.00,2026-12-03T17:00:00Z,Cancelled by workspace admin before renewal
+ORD-1006,Zara Kim,zara.kim@example.com,Pro,refunded,79.00,2026-12-07T09:00:00Z,Duplicate charge refunded to original card
+ORD-1007,Ethan Hassan,ethan.hassan@example.com,Pro,refunded,79.00,2026-12-03T18:00:00Z,Full refund processed within 14-day policy
+ORD-1008,Hana Novak,hana.novak@example.com,Enterprise,cancelled,499.00,2026-12-10T01:00:00Z,Subscription cancelled within 14-day window
+ORD-1009,Lucas Singh,lucas.singh@example.com,Starter,pending_payment,29.00,2026-12-05T01:00:00Z,Bank wire transfer pending clearance
+ORD-1010,Nadia Mercer,nadia.mercer@example.com,Team,pending_payment,199.00,2026-12-09T13:00:00Z,Awaiting 3D Secure card confirmation
+ORD-1011,Omar Tanaka,omar.tanaka@example.com,Team,active,199.00,2026-12-05T11:00:00Z,Workspace provisioned and billing active
+ORD-1012,Chloe Malik,chloe.malik@example.com,Starter,processing,29.00,2026-12-07T20:00:00Z,Syncing seat upgrades to billing portal
+ORD-1013,Rohan Silva,rohan.silva@example.com,Team,active,199.00,2026-12-06T07:00:00Z,Seats activated and invoice emailed
+ORD-1014,Sofia Kowalski,sofia.kowalski@example.com,Starter,failed,29.00,2026-12-07T07:00:00Z,Card declined due to insufficient funds
+ORD-1015,Tariq Farooq,tariq.farooq@example.com,Team,refunded,199.00,2026-12-07T13:00:00Z,Full refund processed within 14-day policy
+ORD-1016,Elena Bennett,elena.bennett@example.com,Pro,refunded,79.00,2026-12-01T21:00:00Z,Duplicate charge refunded to original card
+ORD-1017,Daniel Sato,daniel.sato@example.com,Pro,processing,79.00,2026-12-10T12:00:00Z,Provisioning workspace cluster and webhooks
+ORD-1018,Aisha Reyes,aisha.reyes@example.com,Pro,active,79.00,2026-12-04T09:00:00Z,Annual renewal completed without issues
+ORD-1019,Kenji Lindqvist,kenji.lindqvist@example.com,Enterprise,refunded,499.00,2026-12-03T03:00:00Z,Full refund processed within 14-day policy
+ORD-1020,Fatima Okafor,fatima.okafor@example.com,Team,processing,199.00,2026-12-08T13:00:00Z,Provisioning workspace cluster and webhooks
+ORD-1021,Mateo Diaz,mateo.diaz@example.com,Team,refunded,199.00,2026-12-07T21:00:00Z,Duplicate charge refunded to original card
+ORD-1022,Leila Park,leila.park@example.com,Pro,cancelled,79.00,2026-12-03T03:00:00Z,Cancelled by workspace admin before renewal
+ORD-1023,Jonas Niazi,jonas.niazi@example.com,Enterprise,failed,499.00,2026-12-11T06:00:00Z,Payment gateway timeout during checkout
+ORD-1024,Sara Vargas,sara.vargas@example.com,Pro,refunded,79.00,2026-12-10T09:00:00Z,Full refund processed within 14-day policy
+ORD-1025,Bilal Iqbal,bilal.iqbal@example.com,Starter,pending_payment,29.00,2026-12-10T00:00:00Z,Awaiting 3D Secure card confirmation
