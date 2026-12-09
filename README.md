@@ -6,53 +6,129 @@ An automated customer support triage and resolution system built for **TaskFlow 
 
 ## Table of Contents
 
-- [Repository Structure](#repository-structure)
 - [Architecture Overview](#architecture-overview)
+- [Task 3: Support AI Agent (Order Lookup, Memory & Grounded Answers)](#task-3-support-ai-agent-order-lookup-memory--grounded-answers)
+- [Repository Structure](#repository-structure)
 - [JSON Schema & Routing Rules](#json-schema--routing-rules)
 - [How to Run the Evaluation Suite](#how-to-run-the-evaluation-suite)
 - [Validation & Failure Handling](#validation--failure-handling)
 - [Evaluation Summary & Key Edge Cases](#evaluation-summary--key-edge-cases)
 - [Task 2: Synthetic Knowledge Base & Order Records](#task-2-synthetic-knowledge-base--order-records)
-- [Task 3: Support AI Agent (Tools, Memory & Grounding)](#task-3-support-ai-agent-tools-memory--grounding)
 - [Synthetic Data Disclaimer](#synthetic-data-disclaimer)
-
-## Repository Structure
-
-    taskflow-ai-support-agent/
-    ├── assets/
-    │   ├── task2_workflow_canvas.png   # n8n execution proof reading both CSV sources
-    │   ├── task2_orders_output.png     # Parsed 25 synthetic order rows in n8n
-    │   ├── task2_help_output.png       # Parsed 15 FAQ knowledge-base rows in n8n
-    │   └── task3_workflow_canvas.png   # Task 3 end-to-end classifier + Support AI Agent canvas
-    ├── data/
-    │   ├── help_content.csv            # 15 structured TaskFlow FAQs (orders, plans, bugs)
-    │   ├── generate_orders.py          # Deterministic Python script to generate sample orders
-    │   └── orders.csv                  # 25 generated fake orders (ORD-1001 through ORD-1025)
-    ├── prompts/
-    │   ├── system_prompt.md            # Support message classification prompt & tie-breaker rules
-    │   └── classifier_schema.json      # Formal JSON output schema definition
-    ├── workflows/
-    │   ├── 01_message_classifier.json  # Task 1: n8n classifier, guard & JSON validator workflow
-    │   ├── 02_data_source_reader.json  # Task 2: n8n CSV reader & parser verification workflow
-    │   └── 03_support_agent.json       # Task 3: End-to-end classifier + grounded Support AI Agent
-    ├── evals/
-    │   ├── sample_messages.json        # 20 synthetic support messages + 1 HTTP 400 guard test
-    │   ├── run_classifier_eval.py      # Automated evaluation runner script
-    │   └── classifier_results.md       # Complete 21-case pass/fail report
-    ├── .env.example                    # Environment variable template (no API keys committed)
-    ├── .gitignore
-    ├── requirements.txt
-    └── README.md
 
 ## Architecture Overview
 
-The classifier pipeline (`workflows/01_message_classifier.json`) processes every incoming support message through five stages, which `workflows/03_support_agent.json` extends with a grounded tool-calling Support AI Agent:
+The end-to-end pipeline (`workflows/03_taskflow_support_agent.json`) chains the Task 1 classifier directly into the Task 3 Support AI Agent:
 
 1. **Webhook Trigger (`POST /classify-message`):** Accepts incoming JSON payloads containing `message_id`, `text`, and optional `session_id`.
 2. **Input Sanitization Guard (`If` Node):** Blocks empty or whitespace-only messages immediately with HTTP `400 Bad Request` before invoking the LLM.
 3. **LLM Classifier (`AI Agent` + `Groq Chat Model`):** Applies `prompts/system_prompt.md` at temperature `0.1` to extract category, urgency, order reference, and a one-line summary.
 4. **JSON Repair & Schema Validator (`Code` Node):** Strips markdown fences, isolates JSON object braces, removes trailing commas, flattens multi-line summaries, and enforces strict key, type, and enum validation before passing data downstream.
-5. **Grounded Support Agent & Webhook Response (`Support Agent` + `Respond to Webhook`):** Receives both the raw user message and validated classifier JSON, queries `search_help_content` and `lookup_order` as needed, maintains conversation context via `Simple Memory`, and returns a grounded reply (or a clear refusal when no data matches).
+5. **Grounded Support Agent & Webhook Response (`Support Agent` + `Respond to Webhook`):** Receives both the raw user message and validated classifier JSON, queries `search_help_content` (`data/help_content.csv`) and `lookup_order` (`data/orders.csv`), tracks follow-up context in `Simple Memory`, and returns a grounded answer or a clear `"I don't know"` refusal.
+
+## Task 3: Support AI Agent (Order Lookup, Memory & Grounded Answers)
+
+In `workflows/03_taskflow_support_agent.json`, the validated Task 1 classifier JSON feeds into **Support Agent** (`Tools Agent` using Groq `llama-3.3-70b-versatile` at `temperature = 0`) wired with `Simple Memory` and two custom JavaScript tools.
+
+### 1. Multi-Turn Memory Conversation Transcript (`session_id: "test-memory"`)
+
+To verify that conversation memory retains context across follow-up turns without repeating the order ID, two sequential requests were sent with the same `session_id`:
+
+* **Message 1 — User Request (`POST /webhook-test/classify-message`):**
+  ```json
+  {
+    "text": "Hi, I need help with order ORD-1002.",
+    "session_id": "test-memory"
+  }
+  ```
+* **Message 1 — Tool Call & Agent Reply:**
+  `Support Agent` invoked `lookup_order("ORD-1002")`, read `data/orders.csv`, saved the turn in `Simple Memory`, and returned Maya Chen's **ORD-1002** record (**Team** plan, status: **pending_payment**, **\$199**).
+* **Message 2 — User Follow-Up (Order ID Omitted):**
+  ```json
+  {
+    "text": "What plan and status does that order have?",
+    "session_id": "test-memory"
+  }
+  ```
+* **Message 2 — Agent Reply (Recalled from `Simple Memory`):**
+  > For order **ORD-1002**:
+  > - **Plan:** Team
+  > - **Status:** Pending Payment
+
+### 2. All 4 Verification Test Results
+
+| Test Case | Request Payload (`POST`) | Tool / Memory Behavior | Agent Response | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **1. Grounded Help Answer** | `{"text": "Hi, what plans does TaskFlow offer?", "session_id": "test-1"}` | Invoked `search_help_content` (`data/help_content.csv`) | Listed all four plans strictly from CSV: **Starter** (\$29/mo, 3 users, 5 workflows), **Pro** (\$79/mo, 10 users, unlimited workflows), **Team** (\$199/mo, RBAC & audit logs), and **Enterprise** (\$499/mo, SSO, dedicated support, custom SLAs), plus 20% annual billing and \$12/seat add-ons. | **PASS** |
+| **2. Out-of-Scope Refusal** | `{"text": "Do you offer an on-premise mainframe server license?", "session_id": "test-2"}` | Invoked `search_help_content` (no matching entry) | `"I don't know based on TaskFlow's help documentation and order records."` | **PASS** |
+| **3. Order Lookup by ID** | `{"text": "What is the status of order ORD-1001?", "session_id": "test-3"}` | Invoked `lookup_order` with `ORD-1001` (`data/orders.csv`) | Returned exact record for **ORD-1001** (Alex Rivera, **Starter** plan, status: **active**, **\$29**). | **PASS** |
+| **4. Multi-Turn Memory** | Turn 1: `ORD-1002` → Turn 2: `"What plan and status does that order have?"` (`session_id: "test-memory"`) | Recalled `ORD-1002` from `Simple Memory` without repeating ID | `"For order ORD-1002: - Plan: Team - Status: Pending Payment"` | **PASS** |
+
+### 3. Workflow Canvas & Setup (`fs` Permission)
+
+![Task 3 n8n Support AI Agent Workflow](assets/task3_workflow_canvas.png)
+
+1. **Start n8n with `fs` Enabled** (required so the Custom Code Tools can read local CSV files without `DisallowedModuleError`):
+   ```bash
+   NODE_FUNCTION_ALLOW_BUILTIN=fs npx n8n
+   ```
+2. **Import `workflows/03_taskflow_support_agent.json`:** Open `http://localhost:5678`, click **⋮ → Import from File**, and select `workflows/03_taskflow_support_agent.json`.
+3. **Verify Tool File Paths:** Confirm `search_help_content` points to `data/help_content.csv` and `lookup_order` points to `data/orders.csv`.
+4. **Configure Credentials & Retry:** Attach `GROQ_API_KEY` to both **Groq Chat Model** nodes (`temperature = 0` on `Support Agent`) and enable **Retry On Fail** (`Max. Tries: 3`, `Wait Between Tries: 5000 ms`) under **Support Agent → Settings**.
+5. **Reproduce Tests via `curl`:**
+   ```bash
+   # 1. Grounded FAQ answer
+   curl -X POST http://localhost:5678/webhook-test/classify-message \
+     -H "Content-Type: application/json" \
+     -d '{"text": "Hi, what plans does TaskFlow offer?", "session_id": "test-1"}'
+
+   # 2. Out-of-scope refusal
+   curl -X POST http://localhost:5678/webhook-test/classify-message \
+     -H "Content-Type: application/json" \
+     -d '{"text": "Do you offer an on-premise mainframe server license?", "session_id": "test-2"}'
+
+   # 3. Order lookup by ID
+   curl -X POST http://localhost:5678/webhook-test/classify-message \
+     -H "Content-Type: application/json" \
+     -d '{"text": "What is the status of order ORD-1001?", "session_id": "test-3"}'
+
+   # 4a & 4b. Multi-turn memory follow-up
+   curl -X POST http://localhost:5678/webhook-test/classify-message \
+     -H "Content-Type: application/json" \
+     -d '{"text": "Hi, I need help with order ORD-1002.", "session_id": "test-memory"}'
+
+   curl -X POST http://localhost:5678/webhook-test/classify-message \
+     -H "Content-Type: application/json" \
+     -d '{"text": "What plan and status does that order have?", "session_id": "test-memory"}'
+   ```
+
+## Repository Structure
+
+    taskflow-ai-support-agent/
+    ├── assets/
+    │   ├── task2_workflow_canvas.png          # n8n execution proof reading both CSV sources
+    │   ├── task2_orders_output.png            # Parsed 25 synthetic order rows in n8n
+    │   ├── task2_help_output.png              # Parsed 15 FAQ knowledge-base rows in n8n
+    │   └── task3_workflow_canvas.png          # Task 3 end-to-end classifier + Support AI Agent canvas
+    ├── data/
+    │   ├── help_content.csv                   # 15 structured TaskFlow FAQs (orders, plans, bugs)
+    │   ├── generate_orders.py                 # Deterministic Python script to generate sample orders
+    │   └── orders.csv                         # 25 generated fake orders (ORD-1001 through ORD-1025)
+    ├── prompts/
+    │   ├── system_prompt.md                   # Support message classification prompt & tie-breaker rules
+    │   └── classifier_schema.json             # Formal JSON output schema definition
+    ├── workflows/
+    │   ├── 01_message_classifier.json         # Task 1: n8n classifier, guard & JSON validator workflow
+    │   ├── 02_data_source_reader.json         # Task 2: n8n CSV reader & parser verification workflow
+    │   └── 03_taskflow_support_agent.json     # Task 3: End-to-end classifier + grounded Support AI Agent
+    ├── evals/
+    │   ├── sample_messages.json               # 20 synthetic support messages + 1 HTTP 400 guard test
+    │   ├── run_classifier_eval.py             # Automated evaluation runner script
+    │   └── classifier_results.md              # Complete 21-case pass/fail report
+    ├── .env.example                           # Environment variable template (no API keys committed)
+    ├── .gitignore
+    ├── requirements.txt
+    └── README.md
 
 ## JSON Schema & Routing Rules
 
@@ -72,7 +148,7 @@ Every valid classification output conforms strictly to `prompts/classifier_schem
 
 ## How to Run the Evaluation Suite
 
-Follow these steps to set up the project locally and reproduce the 21-case classifier evaluation run:
+Follow these steps to reproduce the 21-case classifier evaluation run:
 
 ### Step 1: Clone the Repository
 
@@ -83,9 +159,8 @@ Follow these steps to set up the project locally and reproduce the 21-case class
 
 1. Start your local n8n instance on port `5678`:
 
-       npx n8n
+       NODE_FUNCTION_ALLOW_BUILTIN=fs npx n8n
 
-   *(Or run via Docker: `docker run -d --name n8n -p 5678:5678 -v ~/.n8n:/home/node/.n8n n8nio/n8n`.)*
 2. Open `http://localhost:5678` in your browser and create a new workflow.
 3. Click **⋮ (top right) → Import from File** and select `workflows/01_message_classifier.json`.
 4. Open the **Groq Chat Model** node, attach your Groq API credential (`GROQ_API_KEY`), and save the workflow.
@@ -191,85 +266,6 @@ The workflow [`workflows/02_data_source_reader.json`](workflows/02_data_source_r
 | Parsed Orders Output (25 Rows) | Parsed Help Content Output (15 Rows) |
 | :---: | :---: |
 | ![Orders CSV Output](assets/task2_orders_output.png) | ![Help Content CSV Output](assets/task2_help_output.png) |
-
-## Task 3: Support AI Agent (Tools, Memory & Grounding)
-
-In Task 3 (`workflows/03_support_agent.json`), the validated Task 1 classifier output is chained directly into a **Support AI Agent** (`Tools Agent` powered by Groq `llama-3.3-70b-versatile` at `temperature = 0`). The agent answers strictly from TaskFlow's local datasets, maintains multi-turn session context, and refuses politely when neither source covers a question.
-
-### 1. Workflow Architecture & Canvas
-
-    POST /webhook/classify-message
-      └─▶ If (Input Guard)
-            └─▶ Classifier AI Agent + Code Validator (Task 1 JSON)
-                  └─▶ Support AI Agent (Task 3)
-                        ├── Chat Model: Groq Chat Model (llama-3.3-70b-versatile, temp 0)
-                        ├── Memory: Simple Memory (Session ID: body.session_id, window: 5)
-                        ├── Tool 1: search_help_content (reads data/help_content.csv)
-                        └── Tool 2: lookup_order (queries data/orders.csv by order_id)
-                              └─▶ Respond to Webhook
-
-![Task 3 n8n Support AI Agent Workflow](assets/task3_workflow_canvas.png)
-
-- **Prompt Input Mapping:** Receives both `{{ $('Webhook').item.json.body.text }}` and `{{ JSON.stringify($json) }}` from the Task 1 JSON validator.
-- **Strict Grounding System Prompt:** Instructs the agent to invoke native tools rather than outputting raw JSON tool calls, answer **only** using facts returned by `search_help_content` and `lookup_order`, and respond with `"I don't know based on TaskFlow's help documentation and order records."` whenever neither tool contains the answer.
-- **Tool 1 (`search_help_content`):** Custom JavaScript Code Tool that reads `data/help_content.csv` and returns TaskFlow's 15 official FAQ entries covering plans, billing, orders, and troubleshooting.
-- **Tool 2 (`lookup_order`):** Custom JavaScript Code Tool that parses `data/orders.csv`, normalizes order IDs (e.g., `ORD-1001` or `1001` → `ORD-1001`), and returns the matching JSON order record (`order_id`, `customer_name`, `plan`, `status`, `amount_usd`, `last_update`, `notes`).
-- **Conversation Memory (`Simple Memory`):** Tracks follow-up turns per user session using `{{ $('Webhook').item.json.body.session_id || 'default-session' }}`.
-
-### 2. Step-by-Step Setup & `fs` Permission Configuration
-
-By default, n8n blocks Node.js built-in modules inside Custom Code Tools (`DisallowedModuleError: Module 'fs' is disallowed`). Follow these steps **before** starting the workflow:
-
-1. **Start n8n with `fs` Enabled:** Stop any running n8n process (`Ctrl + C`) and start n8n from the repository root with `NODE_FUNCTION_ALLOW_BUILTIN=fs`:
-
-       NODE_FUNCTION_ALLOW_BUILTIN=fs npx n8n
-
-2. **Import the Task 3 Workflow:** Open `http://localhost:5678`, click **⋮ → Import from File**, and select `workflows/03_support_agent.json`.
-3. **Verify Local CSV Paths in Both Tools:**
-   - Open the **`search_help_content`** tool node and confirm `filePath` points to your local `data/help_content.csv` path.
-   - Open the **`lookup_order`** tool node and confirm `filePath` points to your local `data/orders.csv` path.
-4. **Configure Groq Credentials & Rate-Limit Retry:**
-   - Attach your `GROQ_API_KEY` credential to both **Groq Chat Model** nodes and set `Sampling Temperature` to `0` on the Support Agent model.
-   - Under **Support Agent → Settings**, enable **Retry On Fail** (`Max. Tries: 3`, `Wait Between Tries: 5000 ms`) to gracefully handle Groq free-tier burst limits.
-5. **Activate & Test:** Toggle the workflow to **Active** (for `/webhook/classify-message`) or click **Execute** in the editor (for `/webhook-test/classify-message`).
-
-### 3. Recorded Verification Tests & Results
-
-All four mentor verification scenarios were executed against the live n8n webhook endpoint (`POST /webhook-test/classify-message`):
-
-| Test Case | Request Payload (`POST`) | Tool / Memory Behavior | Agent Response | Status |
-| :--- | :--- | :--- | :--- | :--- |
-| **1. Grounded Help Answer** | `{"text": "Hi, what plans does TaskFlow offer?", "session_id": "test-1"}` | Invoked `search_help_content` (`help_content.csv`) | Listed all four plans from CSV: **Starter** ($29/mo, 3 users, 5 workflows), **Pro** ($79/mo, 10 users, unlimited workflows), **Team** ($199/mo, RBAC & audit logs), and **Enterprise** ($499/mo, SSO, dedicated support, custom SLAs), plus 20% annual billing and $12/seat add-on rules. | **PASS** |
-| **2. Out-of-Scope Polite Refusal** | `{"text": "Do you offer an on-premise mainframe server license?", "session_id": "test-2"}` | Invoked `search_help_content`; found no matching entry | `"I don't know based on TaskFlow's help documentation and order records."` | **PASS** |
-| **3. Order Lookup by ID** | `{"text": "What is the status of order ORD-1001?", "session_id": "test-3"}` | Invoked `lookup_order` with `ORD-1001` (`orders.csv`) | Returned exact record for **ORD-1001** (Alex Rivera, **Starter** plan, status: **active**, **$29**). | **PASS** |
-| **4a. Multi-Turn Memory (Turn 1)** | `{"text": "Hi, I need help with order ORD-1002.", "session_id": "test-memory"}` | Invoked `lookup_order` with `ORD-1002`; saved turn to `Simple Memory` | Retrieved **ORD-1002** (Maya Chen, **Team** plan, status: **pending_payment**, **$199**). | **PASS** |
-| **4b. Multi-Turn Memory (Turn 2 Follow-Up)** | `{"text": "What plan and status does that order have?", "session_id": "test-memory"}` | Recalled `ORD-1002` directly from `Simple Memory` without repeating ID | `"For order ORD-1002: - Plan: Team - Status: Pending Payment"` | **PASS** |
-
-#### Sample `curl` Commands to Reproduce Task 3 Tests
-
-    # Test 1: Grounded FAQ lookup
-    curl -X POST http://localhost:5678/webhook-test/classify-message \
-      -H "Content-Type: application/json" \
-      -d '{"text": "Hi, what plans does TaskFlow offer?", "session_id": "test-1"}'
-
-    # Test 2: Out-of-scope refusal
-    curl -X POST http://localhost:5678/webhook-test/classify-message \
-      -H "Content-Type: application/json" \
-      -d '{"text": "Do you offer an on-premise mainframe server license?", "session_id": "test-2"}'
-
-    # Test 3: Order lookup by ID
-    curl -X POST http://localhost:5678/webhook-test/classify-message \
-      -H "Content-Type: application/json" \
-      -d '{"text": "What is the status of order ORD-1001?", "session_id": "test-3"}'
-
-    # Test 4a & 4b: Two-message memory follow-up (same session_id)
-    curl -X POST http://localhost:5678/webhook-test/classify-message \
-      -H "Content-Type: application/json" \
-      -d '{"text": "Hi, I need help with order ORD-1002.", "session_id": "test-memory"}'
-
-    curl -X POST http://localhost:5678/webhook-test/classify-message \
-      -H "Content-Type: application/json" \
-      -d '{"text": "What plan and status does that order have?", "session_id": "test-memory"}'
 
 ## Synthetic Data Disclaimer
 

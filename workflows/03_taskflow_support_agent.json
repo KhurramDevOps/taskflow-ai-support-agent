@@ -3,6 +3,67 @@
   "nodes": [
     {
       "parameters": {
+        "promptType": "define",
+        "text": "=User message: {{ $('Webhook').item.json.body.text }}\nClassifier JSON: {{ JSON.stringify($json) }}",
+        "options": {
+          "systemMessage": "You are the TaskFlow Software support assistant. Use your attached tools via native tool calling\u2014never write raw JSON tool calls in your reply.\n\n1. Answer ONLY using facts returned by `search_help_content` and `lookup_order`.\n2. Call `search_help_content` for product, plan, billing, or bug questions.\n3. Call `lookup_order` whenever the user mentions an order ID (such as ORD-1001).\n4. Never guess or use outside knowledge. If neither tool has the answer, reply: \"I don't know based on TaskFlow's help documentation and order records.\""
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        576,
+        -176
+      ],
+      "id": "e4bab75d-86ff-49f6-9206-43502646ae8e",
+      "name": "Support Agent",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Webhook').item.json.body.session_id || 'default-session' }}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        640,
+        96
+      ],
+      "id": "fec031a7-e5fa-4cbe-92ef-aa951e0c926a",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "description": "Searches TaskFlow Software help documentation for plans, pricing, features, refunds, and troubleshooting. Input should be a search keyword or topic string.",
+        "jsCode": "const fs = require('fs');\n\nconst filePath = '/Users/mac/Desktop/taskflow_ai_support_agent/data/help_content.csv';\nconst content = fs.readFileSync(filePath, 'utf8');\n\nreturn content;"
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [
+        800,
+        96
+      ],
+      "id": "f1849b05-0e44-4cfe-a2e6-8a860922beb8",
+      "name": "search_help_content"
+    },
+    {
+      "parameters": {
+        "description": "Looks up a TaskFlow customer order record by order ID. Input MUST be the exact order ID string only, such as ORD-1001.",
+        "jsCode": "const fs = require('fs');\n\nconst filePath = '/Users/mac/Desktop/taskflow_ai_support_agent/data/orders.csv';\nconst rawCsv = fs.readFileSync(filePath, 'utf8').trim();\nconst lines = rawCsv.split(/\\r?\\n/);\n\nif (lines.length < 2) return 'Order database is empty.';\n\nconst headers = lines[0].split(',').map(h => h.trim());\nlet targetId = String(query || '').trim().toUpperCase().replace(/^#/, '');\nif (/^\\d+$/.test(targetId)) {\n  targetId = `ORD-${targetId}`;\n}\n\nfor (let i = 1; i < lines.length; i++) {\n  const cols = lines[i].split(',').map(c => c.trim());\n  if (cols[0] && cols[0].toUpperCase() === targetId) {\n    const record = {};\n    headers.forEach((h, idx) => { record[h] = cols[idx] || ''; });\n    return JSON.stringify(record);\n  }\n}\n\nreturn `Order ${targetId} not found in records.`;"
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [
+        944,
+        80
+      ],
+      "id": "915ca486-a791-41f3-ae15-8b3b3c2fc180",
+      "name": "lookup_order"
+    },
+    {
+      "parameters": {
         "httpMethod": "POST",
         "path": "classify-message",
         "responseMode": "responseNode",
@@ -138,25 +199,6 @@
     },
     {
       "parameters": {
-        "promptType": "define",
-        "text": "=User message: {{ $('Webhook').item.json.body.text }}\nClassifier JSON: {{ JSON.stringify($json) }}",
-        "options": {
-          "systemMessage": "You are the TaskFlow Software support assistant. Use your attached tools via native tool calling—never write raw JSON tool calls in your reply.\n\n1. Answer ONLY using facts returned by `search_help_content` and `lookup_order`.\n2. Call `search_help_content` for product, plan, billing, or bug questions.\n3. Call `lookup_order` whenever the user mentions an order ID (such as ORD-1001).\n4. Never guess or use outside knowledge. If neither tool has the answer, reply: \"I don't know based on TaskFlow's help documentation and order records.\""
-        }
-      },
-      "type": "@n8n/n8n-nodes-langchain.agent",
-      "typeVersion": 3.1,
-      "position": [
-        576,
-        -176
-      ],
-      "id": "e4bab75d-86ff-49f6-9206-43502646ae8e",
-      "name": "Support Agent",
-      "retryOnFail": true,
-      "waitBetweenTries": 5000
-    },
-    {
-      "parameters": {
         "model": "qwen/qwen3.8-27b",
         "options": {
           "temperature": 0.1
@@ -176,48 +218,6 @@
           "name": "Groq account 2"
         }
       }
-    },
-    {
-      "parameters": {
-        "sessionIdType": "customKey",
-        "sessionKey": "={{ $('Webhook').item.json.body.session_id || 'default-session' }}"
-      },
-      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
-      "typeVersion": 1.4,
-      "position": [
-        640,
-        96
-      ],
-      "id": "fec031a7-e5fa-4cbe-92ef-aa951e0c926a",
-      "name": "Simple Memory"
-    },
-    {
-      "parameters": {
-        "description": "Searches TaskFlow Software help documentation for plans, pricing, features, refunds, and troubleshooting. Input should be a search keyword or topic string.",
-        "jsCode": "const fs = require('fs');\n\nconst filePath = '/Users/mac/Desktop/taskflow_ai_support_agent/data/help_content.csv';\nconst content = fs.readFileSync(filePath, 'utf8');\n\nreturn content;"
-      },
-      "type": "@n8n/n8n-nodes-langchain.toolCode",
-      "typeVersion": 1.3,
-      "position": [
-        800,
-        96
-      ],
-      "id": "f1849b05-0e44-4cfe-a2e6-8a860922beb8",
-      "name": "search_help_content"
-    },
-    {
-      "parameters": {
-        "description": "Looks up a TaskFlow customer order record by order ID. Input MUST be the exact order ID string only, such as ORD-1001.",
-        "jsCode": "const fs = require('fs');\n\nconst filePath = '/Users/mac/Desktop/taskflow_ai_support_agent/data/orders.csv';\nconst rawCsv = fs.readFileSync(filePath, 'utf8').trim();\nconst lines = rawCsv.split(/\\r?\\n/);\n\nif (lines.length < 2) return 'Order database is empty.';\n\nconst headers = lines[0].split(',').map(h => h.trim());\nlet targetId = String(query || '').trim().toUpperCase().replace(/^#/, '');\nif (/^\\d+$/.test(targetId)) {\n  targetId = `ORD-${targetId}`;\n}\n\nfor (let i = 1; i < lines.length; i++) {\n  const cols = lines[i].split(',').map(c => c.trim());\n  if (cols[0] && cols[0].toUpperCase() === targetId) {\n    const record = {};\n    headers.forEach((h, idx) => { record[h] = cols[idx] || ''; });\n    return JSON.stringify(record);\n  }\n}\n\nreturn `Order ${targetId} not found in records.`;"
-      },
-      "type": "@n8n/n8n-nodes-langchain.toolCode",
-      "typeVersion": 1.3,
-      "position": [
-        944,
-        80
-      ],
-      "id": "915ca486-a791-41f3-ae15-8b3b3c2fc180",
-      "name": "lookup_order"
     }
   ],
   "pinData": {},
