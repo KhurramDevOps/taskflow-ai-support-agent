@@ -1,0 +1,356 @@
+{
+  "name": "task_3",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "classify-message",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        -576,
+        96
+      ],
+      "id": "97af0e8a-8973-43cf-818b-072567d31532",
+      "name": "Webhook",
+      "webhookId": "816402a8-054c-497b-9c80-768fc59fbe45"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "e8abea75-8662-4d2a-a6dd-88d733691926",
+              "leftValue": "={{ ($json.body?.text || $json.text || '').trim() }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        -400,
+        96
+      ],
+      "id": "6d6cb464-db74-48a6-b2f5-1a51d41a606e",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Classify this support message:\n{{ $json.body?.text || $json.text }}",
+        "options": {
+          "systemMessage": "You are a strict JSON classifier for TaskFlow Software's support inbox.\nAnalyze the incoming customer support message and return ONLY a single valid JSON object with NO markdown fences, NO explanations, and NO extra keys.\n\nRequired JSON schema:\n{\n  \"category\": \"order\" | \"billing\" | \"bug\" | \"other\",\n  \"urgency\": \"low\" | \"medium\" | \"high\",\n  \"order_ref\": string | null,\n  \"summary\": string\n}\n\nRules:\n1. MULTI-INTENT TIE-BREAKER (APPLY FIRST): If a message describes TWO problems, choose the category of the MORE URGENT problem (high > medium > low). If both problems are high-impact/equal urgency, ALWAYS choose the FIRST problem mentioned in the sentence:\n   - Example A: \"first, order TF-1027 is stuck in pending, second, we were billed twice\" -> both are high urgency, FIRST mentioned is order -> \"order\".\n   - Example B: \"auto-renewal payment failed, and clicking Update Payment throws a blank white screen\" -> both are high urgency, FIRST mentioned is payment failure -> \"billing\".\n2. \"category\":\n   - \"order\": order status, delivery/provisioning, cancellation, shipping, or plan tier received.\n   - \"billing\": invoices, duplicate charges, refunds, promo codes, payment failures, or subscription pricing.\n   - \"bug\": app crashes, 500 errors, broken buttons, login loops, API/webhook failures.\n   - \"other\": general inquiries, feature requests, greetings, unclear text, or gibberish.\n3. \"urgency\":\n   - \"high\": blocked access, system/500 crash, duplicate charge, stuck order >24h, or payment failure.\n   - \"medium\": failed promo code, minor feature glitch, refund status inquiry.\n   - \"low\": general questions, feature requests, greetings, or unclear messages.\n4. \"order_ref\": Extract the TaskFlow order ID (e.g., \"TF-1042\") ONLY if it refers to an actual purchase/order. If it refers to a colleague, person, or non-order reference (e.g., \"my colleague TF-1004\"), set to null. Never invent an order ID.\n5. \"summary\": A single concise sentence (max 15 words, no line breaks) summarizing the message."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        0,
+        -176
+      ],
+      "id": "2b99b307-008a-4ba5-8813-9c3c87715389",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "model": "qwen/qwen3.8-27b",
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        32
+      ],
+      "id": "350624be-a21d-4b1c-b5c2-8eb0000a6417",
+      "name": "Groq Chat Model",
+      "credentials": {
+        "groqApi": {
+          "id": "AYaBaKq881sNrQjh",
+          "name": "Groq account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const ALLOWED_CATEGORIES = [\"order\", \"billing\", \"bug\", \"other\"];\nconst ALLOWED_URGENCIES = [\"low\", \"medium\", \"high\"];\nconst REQUIRED_KEYS = [\"category\", \"urgency\", \"order_ref\", \"summary\"];\n\nconst results = [];\n\nfor (const item of $input.all()) {\n  const rawText = String(item.json.output ?? item.json.text ?? \"\").trim();\n  let cleaned = rawText;\n  let repaired = false;\n  const repairNotes = [];\n\n  // 1. Repair markdown code fences (using char code 96 to avoid backtick paste issues)\n  const fence = String.fromCharCode(96, 96, 96);\n  if (cleaned.startsWith(fence)) {\n    cleaned = cleaned.slice(3).replace(/^json\\s*/i, \"\");\n    if (cleaned.endsWith(fence)) {\n      cleaned = cleaned.slice(0, -3);\n    }\n    cleaned = cleaned.trim();\n    repaired = true;\n    repairNotes.push(\"Stripped markdown code fences\");\n  }\n\n  // 2. Extract JSON object bounds if extra text surrounds it\n  const firstBrace = cleaned.indexOf(\"{\");\n  const lastBrace = cleaned.lastIndexOf(\"}\");\n  if (firstBrace !== -1 && lastBrace !== -1 && (firstBrace > 0 || lastBrace < cleaned.length - 1)) {\n    cleaned = cleaned.slice(firstBrace, lastBrace + 1);\n    repaired = true;\n    repairNotes.push(\"Extracted JSON object from surrounding text\");\n  }\n\n  // 3. Repair trailing commas before closing brace\n  if (/,\\s*}/.test(cleaned)) {\n    cleaned = cleaned.replace(/,\\s*}/g, \"}\");\n    repaired = true;\n    repairNotes.push(\"Removed trailing comma\");\n  }\n\n  // 4. Parse JSON safely\n  let parsed;\n  try {\n    parsed = JSON.parse(cleaned);\n  } catch (err) {\n    results.push({\n      json: {\n        valid: false,\n        repaired: false,\n        repair_notes: repairNotes,\n        error: \"JSON parse error: \" + err.message,\n        raw_output: rawText,\n        data: null\n      }\n    });\n    continue;\n  }\n\n  if (typeof parsed !== \"object\" || parsed === null || Array.isArray(parsed)) {\n    results.push({\n      json: {\n        valid: false,\n        repaired: false,\n        repair_notes: repairNotes,\n        error: \"Root output is not a JSON object\",\n        raw_output: rawText,\n        data: null\n      }\n    });\n    continue;\n  }\n\n  // 5. Validate required keys\n  const missingKeys = REQUIRED_KEYS.filter((k) => !(k in parsed));\n  if (missingKeys.length > 0) {\n    results.push({\n      json: {\n        valid: false,\n        repaired: false,\n        repair_notes: repairNotes,\n        error: \"Missing required keys: \" + missingKeys.join(\", \"),\n        raw_output: rawText,\n        data: parsed\n      }\n    });\n    continue;\n  }\n\n  // 6. Validate field types and enums\n  const errors = [];\n\n  if (typeof parsed.category !== \"string\" || !ALLOWED_CATEGORIES.includes(parsed.category)) {\n    errors.push(\"Invalid category: \" + JSON.stringify(parsed.category));\n  }\n\n  if (typeof parsed.urgency !== \"string\" || !ALLOWED_URGENCIES.includes(parsed.urgency)) {\n    errors.push(\"Invalid urgency: \" + JSON.stringify(parsed.urgency));\n  }\n\n  if (parsed.order_ref !== null && (typeof parsed.order_ref !== \"string\" || parsed.order_ref.trim() === \"\")) {\n    errors.push(\"Invalid order_ref: \" + JSON.stringify(parsed.order_ref));\n  }\n\n  if (typeof parsed.summary !== \"string\" || parsed.summary.trim() === \"\") {\n    errors.push(\"Invalid summary: must be a non-empty string\");\n  } else if (/[\\r\\n]/.test(parsed.summary)) {\n    parsed.summary = parsed.summary.replace(/[\\r\\n]+/g, \" \").trim();\n    repaired = true;\n    repairNotes.push(\"Flattened multi-line summary into one line\");\n  }\n\n  if (errors.length > 0) {\n    results.push({\n      json: {\n        valid: false,\n        repaired: false,\n        repair_notes: repairNotes,\n        error: errors.join(\"; \"),\n        raw_output: rawText,\n        data: parsed\n      }\n    });\n    continue;\n  }\n\n  results.push({\n    json: {\n      valid: true,\n      repaired: repaired,\n      repair_notes: repairNotes,\n      error: null,\n      data: {\n        category: parsed.category,\n        urgency: parsed.urgency,\n        order_ref: parsed.order_ref,\n        summary: parsed.summary.trim()\n      }\n    }\n  });\n}\n\nreturn results;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        352,
+        -176
+      ],
+      "id": "fa31b445-f4f0-4e33-b938-95fc564fb9fd",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        960,
+        -176
+      ],
+      "id": "867f17f4-bb1f-4384-b7c3-ee12674e90b0",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"valid\": false,\n  \"repaired\": false,\n  \"repair_notes\": [],\n  \"error\": \"Rejected: support message text is empty\",\n  \"data\": null\n}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        -176,
+        240
+      ],
+      "id": "abd0408f-a42d-48fa-aa5f-443d9efb9ba6",
+      "name": "Respond to Webhook1"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=User message: {{ $('Webhook').item.json.body.text }}\nClassifier JSON: {{ JSON.stringify($json) }}",
+        "options": {
+          "systemMessage": "You are the TaskFlow Software support assistant. Use your attached tools via native tool calling—never write raw JSON tool calls in your reply.\n\n1. Answer ONLY using facts returned by `search_help_content` and `lookup_order`.\n2. Call `search_help_content` for product, plan, billing, or bug questions.\n3. Call `lookup_order` whenever the user mentions an order ID (such as ORD-1001).\n4. Never guess or use outside knowledge. If neither tool has the answer, reply: \"I don't know based on TaskFlow's help documentation and order records.\""
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        576,
+        -176
+      ],
+      "id": "e4bab75d-86ff-49f6-9206-43502646ae8e",
+      "name": "Support Agent",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "model": "qwen/qwen3.8-27b",
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        480,
+        80
+      ],
+      "id": "1448b3ef-e1a4-4afc-8f96-6d26312409a2",
+      "name": "Groq Chat Model1",
+      "credentials": {
+        "groqApi": {
+          "id": "AYaBaKq881sNrQjh",
+          "name": "Groq account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Webhook').item.json.body.session_id || 'default-session' }}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        640,
+        96
+      ],
+      "id": "fec031a7-e5fa-4cbe-92ef-aa951e0c926a",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "description": "Searches TaskFlow Software help documentation for plans, pricing, features, refunds, and troubleshooting. Input should be a search keyword or topic string.",
+        "jsCode": "const fs = require('fs');\n\nconst filePath = '/Users/mac/Desktop/taskflow_ai_support_agent/data/help_content.csv';\nconst content = fs.readFileSync(filePath, 'utf8');\n\nreturn content;"
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [
+        800,
+        96
+      ],
+      "id": "f1849b05-0e44-4cfe-a2e6-8a860922beb8",
+      "name": "search_help_content"
+    },
+    {
+      "parameters": {
+        "description": "Looks up a TaskFlow customer order record by order ID. Input MUST be the exact order ID string only, such as ORD-1001.",
+        "jsCode": "const fs = require('fs');\n\nconst filePath = '/Users/mac/Desktop/taskflow_ai_support_agent/data/orders.csv';\nconst rawCsv = fs.readFileSync(filePath, 'utf8').trim();\nconst lines = rawCsv.split(/\\r?\\n/);\n\nif (lines.length < 2) return 'Order database is empty.';\n\nconst headers = lines[0].split(',').map(h => h.trim());\nlet targetId = String(query || '').trim().toUpperCase().replace(/^#/, '');\nif (/^\\d+$/.test(targetId)) {\n  targetId = `ORD-${targetId}`;\n}\n\nfor (let i = 1; i < lines.length; i++) {\n  const cols = lines[i].split(',').map(c => c.trim());\n  if (cols[0] && cols[0].toUpperCase() === targetId) {\n    const record = {};\n    headers.forEach((h, idx) => { record[h] = cols[idx] || ''; });\n    return JSON.stringify(record);\n  }\n}\n\nreturn `Order ${targetId} not found in records.`;"
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [
+        944,
+        80
+      ],
+      "id": "915ca486-a791-41f3-ae15-8b3b3c2fc180",
+      "name": "lookup_order"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond to Webhook1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Support Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Support Agent": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Support Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Support Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "search_help_content": {
+      "ai_tool": [
+        [
+          {
+            "node": "Support Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "lookup_order": {
+      "ai_tool": [
+        [
+          {
+            "node": "Support Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "302fbb48-5ba7-4ec0-b640-9feb572447a1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "266d266f4c6dd5ce02c39323e67fec11d7afd6b2de2bdae901efeecd8f7f05c0"
+  },
+  "nodeGroups": [],
+  "id": "mqbQTBMFCJcGGEni",
+  "tags": []
+}
