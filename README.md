@@ -1,5 +1,7 @@
 # TaskFlow AI Support Agent
 
+> **Note:** All data in this repository—including support messages, FAQ entries, customer profiles, and order records (`ORD-1001`–`ORD-1025`)—is **100% synthetic/fake data** generated strictly for internship development and testing. No real customer records or live production systems are connected.
+
 An automated customer support triage and resolution system built for **TaskFlow Software** using **n8n**, **Groq**, and **Python**. The system classifies incoming support messages into validated JSON, checks synthetic order records, answers grounded FAQs, maintains multi-turn session memory, creates escalation tickets when needed, and logs every execution.
 
 ## Table of Contents
