@@ -2,7 +2,7 @@
 
 > **Note:** All data in this repository—including support messages, FAQ entries, customer profiles, and order records (`ORD-1001`–`ORD-1025`)—is **100% synthetic/fake data** generated strictly for internship development and testing. No real customer records or live production systems are connected.
 
-An automated customer support triage and resolution system built for **TaskFlow Software** using **n8n**, **FastAPI**, **Groq**, **Google Gemini**, **Google Sheets**, and **Python**. The system classifies incoming support messages into validated JSON, checks synthetic order records via a local FastAPI HTTP service, answers grounded FAQs, maintains multi-turn session memory, retries transient failures gracefully, and logs escalation tickets to Google Sheets.
+An automated customer support triage and resolution system built for **TaskFlow Software** using **n8n**, **FastAPI**, **Groq**, **Google Gemini**, **Google Sheets**, and **Python**. The system classifies incoming support messages into validated JSON, checks synthetic order records via a local FastAPI HTTP service, answers grounded FAQs, maintains multi-turn session memory, retries transient failures gracefully, and creates escalation tickets in Google Sheets when needed.
 
 ## Table of Contents
 
@@ -33,18 +33,15 @@ In `workflows/04_taskflow_support_agent.json`, inline file-system reads are repl
 
 Run the 5-case verification suite against the running FastAPI service:
 
-```bash
-source .venv/bin/activate
-python evals/test_task4_tool.py
-
-```
+    source .venv/bin/activate
+    python evals/test_task4_tool.py
 
 #### Recorded Test Outputs (`5 / 5 Passed`)
 
 | Test Case | Request | Recorded JSON Response / Summary | Status |
-| --- | --- | --- | --- |
+| :--- | :--- | :--- | :--- |
 | **1. Health Check** | `GET /health` | `{"status": "ok", "dataset_exists": true}` | **PASS** |
-| **2. Valid Order (`ORD-1002`)** | `POST /order-status` `{"order_id": "ORD-1002"}` | `{"found": true, "order_id": "ORD-1002", "status": "pending_payment", "next_step": "Order is awaiting 3D Secure or payment confirmation...", "details": {"customer_name": "Maya Chen", "plan": "Team", "amount_usd": "199.00", ...}, "error": null}` | **PASS** |
+| **2. Valid Order (`ORD-1002`)** | `POST /order-status` `{"order_id": "ORD-1002"}` | `{"found": true, "order_id": "ORD-1002", "status": "pending_payment", "next_step": "Current status is 'pending_payment'. Review account notes or escalate to support if delayed.", "details": {"customer_name": "Maya Chen", "plan": "Team", "amount_usd": "199.00", ...}, "error": null}` | **PASS** |
 | **3. Unknown Order (`ORD-9999`)** | `POST /order-status` `{"order_id": "ORD-9999"}` | `{"found": false, "order_id": "ORD-9999", "status": null, "next_step": null, "details": null, "error": "Order ID 'ORD-9999' was not found in TaskFlow records. Ask the customer to verify their order number."}` | **PASS** |
 | **4. Malformed Order ID (`1002`)** | `POST /order-status` `{"order_id": "1002"}` | `{"found": false, "order_id": "1002", "status": null, "next_step": null, "details": null, "error": "Invalid order ID format '1002'. Expected format: ORD-XXXX (e.g., ORD-1002)."}` | **PASS** |
 | **5. Help Content Search** | `GET /help-content?query=refund` | Returns `1` matching FAQ article from `data/help_content.csv` | **PASS** |
@@ -52,7 +49,7 @@ python evals/test_task4_tool.py
 ### 3. End-to-End Workflow Test Cases (Valid, Unknown, Escalation & Failing API)
 
 | Scenario | Input Payload (`POST /webhook-test/classify-message`) | Expected & Verified Behavior | Status |
-| --- | --- | --- | --- |
+| :--- | :--- | :--- | :--- |
 | **Valid Order Lookup** | `{"text": "What is the status of my order ORD-1002?", "session_id": "t4-valid"}` | `Support Agent` calls `POST http://127.0.0.1:8000/order-status`, returns `pending_payment` status + next step, `escalate` is `false`, and no row is added to Google Sheets. | **PASS** |
 | **Unknown / Bad Order ID** | `{"text": "Can you check order ORD-9999 for me?", "session_id": "t4-unknown"}` | FastAPI returns `"found": false` with the clear error message; agent asks customer to verify the ID without crashing or false-escalating. | **PASS** |
 | **Escalation Ticket Creation** | `{"text": "Our production workspace keeps throwing a 500 error on CSV export and we need an urgent refund!", "session_id": "t4-escalate"}` | `Support Agent` sets `"escalate": true`; `Should Escalate?` routes to **Google Sheets (`Append Row`)**, writing `timestamp`, `message`, `category`, `urgency`, and `summary` to `TaskFlow_Escalation_Tickets`. | **PASS** |
@@ -61,70 +58,59 @@ python evals/test_task4_tool.py
 ### 4. Google Sheets Escalation Schema (`TaskFlow_Escalation_Tickets`)
 
 | Column | Header | Source Expression | Description |
-| --- | --- | --- | --- |
-| **A** | `timestamp` | `{{ $now.toISO() }}` | ISO-8601 UTC timestamp when the ticket was logged |
-| **B** | `message` | `{{ $json.user_message }}` | Original customer message extracted from the Webhook trigger payload |
-| **C** | `category` | `{{ $json.category }}` | Issue category (`order`, `billing`, `bug`, `general`, or `system_error`) |
-| **D** | `urgency` | `{{ $json.urgency }}` | Priority level (`low`, `medium`, or `high`) |
-| **E** | `summary` | `{{ $json.summary }}` | Concise one-sentence summary generated for the support team |
+| :--- | :--- | :--- | :--- |
+| **A** | `timestamp` | `{{ \$now.toISO() }}` | ISO-8601 UTC timestamp when the ticket was logged |
+| **B** | `message` | `{{ $json.user_message }}` \vert{} Original customer message extracted from the Webhook trigger payload \vert{} \vert{} **C** \vert{} `category` \vert{} `{{ $json.category }}` | Issue category (`order`, `billing`, `bug`, `general`, or `system_error`) |
+| **D** | `urgency` | `{{ $json.urgency }}` \vert{} Priority level (`low`, `medium`, or `high`) \vert{} \vert{} **E** \vert{} `summary` \vert{} `{{ $json.summary }}` | Concise one-sentence summary generated for the support team |
 
 ### 5. Workflow Canvas, Escalation Sheet & Setup Guide
 
+![Task 4 n8n Support Workflow Canvas](assets/task4_workflow_canvas.png)
+
+![TaskFlow Escalation Tickets Google Sheet](assets/task4_escalation_sheet.png)
+
 1. **Install Python Dependencies & Start the FastAPI Server:**
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python -m uvicorn tools.order_api:app --host 127.0.0.1 --port 8000 --reload
 
-```
-
+       python3 -m venv .venv
+       source .venv/bin/activate
+       pip install -r requirements.txt
+       python -m uvicorn tools.order_api:app --host 127.0.0.1 --port 8000 --reload
 
 2. **Start n8n & Import `workflows/04_taskflow_support_agent.json`:**
-```bash
-npx n8n
 
-```
+       npx n8n
 
-
-Open `http://localhost:5678`, click **⋮ → Import from File**, and select `workflows/04_taskflow_support_agent.json`.
+   Open `http://localhost:5678`, click **⋮ → Import from File**, and select `workflows/04_taskflow_support_agent.json`.
 3. **Configure Credentials & Node Settings:**
-* Attach your **Groq API** credential to `Groq Chat Model` (classifier) and your **Google Gemini API** credential (`gemini-3.5-flash-lite`) to `Google Gemini Chat Model` (`Support Agent`).
-* Connect your **Google Sheets OAuth2** credential to `Append row in sheet` and select spreadsheet `TaskFlow_Escalation_Tickets` (`Sheet1`).
-* Confirm `Support Agent → Settings` has **Retry On Fail** enabled (`Max Tries: 3`, `Wait Between Tries: 5000 ms`) and **On Error** set to **Continue (using error output)**.
-
-
+   - Attach your **Groq API** credential to `Groq Chat Model` (classifier) and your **Google Gemini API** credential (`gemini-3.5-flash-lite`) to `Google Gemini Chat Model` (`Support Agent`).
+   - Connect your **Google Sheets OAuth2** credential to `Append row in sheet` and select spreadsheet `TaskFlow_Escalation_Tickets` (`Sheet1`).
+   - Confirm `Support Agent → Settings` has **Retry On Fail** enabled (`Max Tries: 3`, `Wait Between Tries: 5000 ms`) and **On Error** set to **Continue (using error output)**.
 4. **Reproduce End-to-End Tests via `curl`:**
-```bash
-# 1. Valid order lookup
-curl -s -X POST http://localhost:5678/webhook-test/classify-message \
-  -H "Content-Type: application/json" \
-  -d '{"text": "What is the status of my order ORD-1002?", "session_id": "t4-valid"}'
 
-# 2. Unknown order ID
-curl -s -X POST http://localhost:5678/webhook-test/classify-message \
-  -H "Content-Type: application/json" \
-  -d '{"text": "Can you check order ORD-9999 for me?", "session_id": "t4-unknown"}'
+       # 1. Valid order lookup
+       curl -s -X POST http://localhost:5678/webhook-test/classify-message \
+         -H "Content-Type: application/json" \
+         -d '{"text": "What is the status of my order ORD-1002?", "session_id": "t4-valid"}'
 
-# 3. Escalation ticket creation (writes row to Google Sheets)
-curl -s -X POST http://localhost:5678/webhook-test/classify-message \
-  -H "Content-Type: application/json" \
-  -d '{"text": "Our production workspace keeps throwing a 500 error on CSV export and we need an urgent refund!", "session_id": "t4-escalate"}'
+       # 2. Unknown order ID
+       curl -s -X POST http://localhost:5678/webhook-test/classify-message \
+         -H "Content-Type: application/json" \
+         -d '{"text": "Can you check order ORD-9999 for me?", "session_id": "t4-unknown"}'
 
-```
-
-
+       # 3. Escalation ticket creation (writes row to Google Sheets)
+       curl -s -X POST http://localhost:5678/webhook-test/classify-message \
+         -H "Content-Type: application/json" \
+         -d '{"text": "Our production workspace keeps throwing a 500 error on CSV export and we need an urgent refund!", "session_id": "t4-escalate"}'
 
 ## Architecture Overview
 
-The end-to-end pipeline (`workflows/04_taskflow_support_agent.json`, extending `workflows/03_taskflow_support_agent.json`) chains the Task 1 classifier directly into the Support AI Agent, HTTP custom tools, and Google Sheets escalation branch:
+The end-to-end pipeline (`workflows/03_taskflow_support_agent.json`) chains the Task 1 classifier directly into the Task 3 Support AI Agent:
 
-1. **Webhook Trigger (`POST /classify-message`):** Accepts incoming JSON payloads containing `text` (or `message`) and optional `session_id`.
+1. **Webhook Trigger (`POST /classify-message`):** Accepts incoming JSON payloads containing `message_id`, `text`, and optional `session_id`.
 2. **Input Sanitization Guard (`If` Node):** Blocks empty or whitespace-only messages immediately with HTTP `400 Bad Request` before invoking the LLM.
 3. **LLM Classifier (`AI Agent` + `Groq Chat Model`):** Applies `prompts/system_prompt.md` at temperature `0.1` to extract category, urgency, order reference, and a one-line summary.
-4. **JSON Repair & Schema Validator (`Parse Classifier Output`):** Strips markdown fences, isolates JSON object braces, removes trailing commas, flattens multi-line summaries, and enforces strict key, type, and enum validation before passing data downstream.
-5. **Grounded Support Agent (`Support Agent` + `Google Gemini Chat Model`):** Queries `lookup_order_status` (`POST http://127.0.0.1:8000/order-status`) and `search_help_content` (`GET http://127.0.0.1:8000/help-content`), tracks follow-up context in `Simple Memory`, retries failed calls up to 3 times, and outputs structured JSON with an `escalate` flag.
-6. **Escalation Router & Webhook Response (`Parse Escalation Output` → `Should Escalate?` → `Append row in sheet` → `Respond to Webhook`):** Logs unresolved bugs, billing disputes, or workflow errors into `TaskFlow_Escalation_Tickets` and returns a clean JSON response to the caller.
+4. **JSON Repair & Schema Validator (`Code` Node):** Strips markdown fences, isolates JSON object braces, removes trailing commas, flattens multi-line summaries, and enforces strict key, type, and enum validation before passing data downstream.
+5. **Grounded Support Agent & Webhook Response (`Support Agent` + `Respond to Webhook`):** Receives both the raw user message and validated classifier JSON, queries `search_help_content` (`data/help_content.csv`) and `lookup_order` (`data/orders.csv`), tracks follow-up context in `Simple Memory`, and returns a grounded answer or a clear `"I don't know"` refusal.
 
 ## Task 3: Support AI Agent (Order Lookup, Memory & Grounded Answers)
 
@@ -134,140 +120,122 @@ In `workflows/03_taskflow_support_agent.json`, the validated Task 1 classifier J
 
 To verify that conversation memory retains context across follow-up turns without repeating the order ID, two sequential requests were sent with the same `session_id`:
 
-* **Message 1 — User Request (`POST /webhook-test/classify-message`):**
-```json
-{
-  "text": "Hi, I need help with order ORD-1002.",
-  "session_id": "test-memory"
-}
+- **Message 1 — User Request (`POST /webhook-test/classify-message`):**
 
-```
+      {
+        "text": "Hi, I need help with order ORD-1002.",
+        "session_id": "test-memory"
+      }
 
+- **Message 1 — Tool Call & Agent Reply:**
+  `Support Agent` invoked `lookup_order("ORD-1002")`, read `data/orders.csv`, saved the turn in `Simple Memory`, and returned Maya Chen's **ORD-1002** record (**Team** plan, status: **pending_payment**, **\$199**).
+- **Message 2 — User Follow-Up (Order ID Omitted):**
 
-* **Message 1 — Tool Call & Agent Reply:**
-`Support Agent` invoked `lookup_order("ORD-1002")`, read `data/orders.csv`, saved the turn in `Simple Memory`, and returned Maya Chen's **ORD-1002** record (**Team** plan, status: **pending_payment**, **$199**).
-* **Message 2 — User Follow-Up (Order ID Omitted):**
-```json
-{
-  "text": "What plan and status does that order have?",
-  "session_id": "test-memory"
-}
+      {
+        "text": "What plan and status does that order have?",
+        "session_id": "test-memory"
+      }
 
-```
-
-
-* **Message 2 — Agent Reply (Recalled from `Simple Memory`):**
-> For order **ORD-1002**:
-> * **Plan:** Team
-> * **Status:** Pending Payment
-> 
-> 
-
-
+- **Message 2 — Agent Reply (Recalled from `Simple Memory`):**
+  > For order **ORD-1002**:
+  > - **Plan:** Team
+  > - **Status:** Pending Payment
 
 ### 2. All 4 Verification Test Results
 
 | Test Case | Request Payload (`POST`) | Tool / Memory Behavior | Agent Response | Status |
-| --- | --- | --- | --- | --- |
-| **1. Grounded Help Answer** | `{"text": "Hi, what plans does TaskFlow offer?", "session_id": "test-1"}` | Invoked `search_help_content` (`data/help_content.csv`) | Listed all four plans strictly from CSV: **Starter** ($29/mo, 3 users, 5 workflows), **Pro** ($79/mo, 10 users, unlimited workflows), **Team** ($199/mo, RBAC & audit logs), and **Enterprise** ($499/mo, SSO, dedicated support, custom SLAs), plus 20% annual billing and $12/seat add-ons. | **PASS** |
+| :--- | :--- | :--- | :--- | :--- |
+| **1. Grounded Help Answer** | `{"text": "Hi, what plans does TaskFlow offer?", "session_id": "test-1"}` | Invoked `search_help_content` (`data/help_content.csv`) | Listed all four plans strictly from CSV: **Starter** (\$29/mo, 3 users, 5 workflows), **Pro** (\$79/mo, 10 users, unlimited workflows), **Team** (\$199/mo, RBAC & audit logs), and **Enterprise** (\$499/mo, SSO, dedicated support, custom SLAs), plus 20% annual billing and \$12/seat add-ons. | **PASS** |
 | **2. Out-of-Scope Refusal** | `{"text": "Do you offer an on-premise mainframe server license?", "session_id": "test-2"}` | Invoked `search_help_content` (no matching entry) | `"I don't know based on TaskFlow's help documentation and order records."` | **PASS** |
-| **3. Order Lookup by ID** | `{"text": "What is the status of order ORD-1001?", "session_id": "test-3"}` | Invoked `lookup_order` with `ORD-1001` (`data/orders.csv`) | Returned exact record for **ORD-1001** (Alex Rivera, **Starter** plan, status: **active**, **$29**). | **PASS** |
+| **3. Order Lookup by ID** | `{"text": "What is the status of order ORD-1001?", "session_id": "test-3"}` | Invoked `lookup_order` with `ORD-1001` (`data/orders.csv`) | Returned exact record for **ORD-1001** (Alex Rivera, **Starter** plan, status: **active**, **\$29**). | **PASS** |
 | **4. Multi-Turn Memory** | Turn 1: `ORD-1002` → Turn 2: `"What plan and status does that order have?"` (`session_id: "test-memory"`) | Recalled `ORD-1002` from `Simple Memory` without repeating ID | `"For order ORD-1002: - Plan: Team - Status: Pending Payment"` | **PASS** |
 
 ### 3. Workflow Canvas & Setup (`fs` Permission)
 
+![Task 3 n8n Support AI Agent Workflow](assets/task3_workflow_canvas.png)
+
 1. **Start n8n with `fs` Enabled** (required so the Custom Code Tools can read local CSV files without `DisallowedModuleError`):
-```bash
-NODE_FUNCTION_ALLOW_BUILTIN=fs npx n8n
 
-```
-
+       NODE_FUNCTION_ALLOW_BUILTIN=fs npx n8n
 
 2. **Import `workflows/03_taskflow_support_agent.json`:** Open `http://localhost:5678`, click **⋮ → Import from File**, and select `workflows/03_taskflow_support_agent.json`.
 3. **Verify Tool File Paths:** Confirm `search_help_content` points to `data/help_content.csv` and `lookup_order` points to `data/orders.csv`.
 4. **Configure Credentials & Retry:** Attach `GROQ_API_KEY` to both **Groq Chat Model** nodes (`temperature = 0` on `Support Agent`) and enable **Retry On Fail** (`Max. Tries: 3`, `Wait Between Tries: 5000 ms`) under **Support Agent → Settings**.
 5. **Reproduce Tests via `curl`:**
-```bash
-# 1. Grounded FAQ answer
-curl -X POST http://localhost:5678/webhook-test/classify-message \
-  -H "Content-Type: application/json" \
-  -d '{"text": "Hi, what plans does TaskFlow offer?", "session_id": "test-1"}'
 
-# 2. Out-of-scope refusal
-curl -X POST http://localhost:5678/webhook-test/classify-message \
-  -H "Content-Type: application/json" \
-  -d '{"text": "Do you offer an on-premise mainframe server license?", "session_id": "test-2"}'
+       # 1. Grounded FAQ answer
+       curl -X POST http://localhost:5678/webhook-test/classify-message \
+         -H "Content-Type: application/json" \
+         -d '{"text": "Hi, what plans does TaskFlow offer?", "session_id": "test-1"}'
 
-# 3. Order lookup by ID
-curl -X POST http://localhost:5678/webhook-test/classify-message \
-  -H "Content-Type: application/json" \
-  -d '{"text": "What is the status of order ORD-1001?", "session_id": "test-3"}'
+       # 2. Out-of-scope refusal
+       curl -X POST http://localhost:5678/webhook-test/classify-message \
+         -H "Content-Type: application/json" \
+         -d '{"text": "Do you offer an on-premise mainframe server license?", "session_id": "test-2"}'
 
-# 4a & 4b. Multi-turn memory follow-up
-curl -X POST http://localhost:5678/webhook-test/classify-message \
-  -H "Content-Type: application/json" \
-  -d '{"text": "Hi, I need help with order ORD-1002.", "session_id": "test-memory"}'
+       # 3. Order lookup by ID
+       curl -X POST http://localhost:5678/webhook-test/classify-message \
+         -H "Content-Type: application/json" \
+         -d '{"text": "What is the status of order ORD-1001?", "session_id": "test-3"}'
 
-curl -X POST http://localhost:5678/webhook-test/classify-message \
-  -H "Content-Type: application/json" \
-  -d '{"text": "What plan and status does that order have?", "session_id": "test-memory"}'
+       # 4a & 4b. Multi-turn memory follow-up
+       curl -X POST http://localhost:5678/webhook-test/classify-message \
+         -H "Content-Type: application/json" \
+         -d '{"text": "Hi, I need help with order ORD-1002.", "session_id": "test-memory"}'
 
-```
-
-
+       curl -X POST http://localhost:5678/webhook-test/classify-message \
+         -H "Content-Type: application/json" \
+         -d '{"text": "What plan and status does that order have?", "session_id": "test-memory"}'
 
 ## Repository Structure
 
-```text
-taskflow-ai-support-agent/
-├── assets/
-│   ├── task2_workflow_canvas.png          # n8n execution proof reading both CSV sources
-│   ├── task2_orders_output.png            # Parsed 25 synthetic order rows in n8n
-│   ├── task2_help_output.png              # Parsed 15 FAQ knowledge-base rows in n8n
-│   ├── task3_workflow_canvas.png          # Task 3 end-to-end classifier + Support AI Agent canvas
-│   ├── task4_workflow_canvas.png          # Task 4 workflow with FastAPI HTTP tools, retries & Sheets
-│   └── task4_escalation_sheet.png         # Populated TaskFlow_Escalation_Tickets Google Sheet
-├── data/
-│   ├── help_content.csv                   # 15 structured TaskFlow FAQs (orders, plans, bugs)
-│   ├── generate_orders.py                 # Deterministic Python script to generate sample orders
-│   └── orders.csv                         # 25 generated fake orders (ORD-1001 through ORD-1025)
-├── tools/
-│   └── order_api.py                       # Task 4: FastAPI service for /order-status & /help-content
-├── prompts/
-│   ├── system_prompt.md                   # Support message classification prompt & tie-breaker rules
-│   └── classifier_schema.json             # Formal JSON output schema definition
-├── workflows/
-│   ├── 01_message_classifier.json         # Task 1: n8n classifier, guard & JSON validator workflow
-│   ├── 02_data_source_reader.json         # Task 2: n8n CSV reader & parser verification workflow
-│   ├── 03_taskflow_support_agent.json     # Task 3: End-to-end classifier + grounded Support AI Agent
-│   └── 04_taskflow_support_agent.json     # Task 4: Support Agent + FastAPI HTTP tools + Sheets escalation
-├── evals/
-│   ├── sample_messages.json               # 20 synthetic support messages + 1 HTTP 400 guard test
-│   ├── run_classifier_eval.py             # Automated classifier evaluation runner script
-│   ├── classifier_results.md              # Complete 21-case pass/fail report
-│   └── test_task4_tool.py                 # Task 4: 5-case FastAPI endpoint verification script
-├── .env.example                           # Environment variable template (no API keys committed)
-├── .gitignore
-├── requirements.txt
-└── README.md
-
-```
+    taskflow-ai-support-agent/
+    ├── assets/
+    │   ├── task2_workflow_canvas.png          # n8n execution proof reading both CSV sources
+    │   ├── task2_orders_output.png            # Parsed 25 synthetic order rows in n8n
+    │   ├── task2_help_output.png              # Parsed 15 FAQ knowledge-base rows in n8n
+    │   ├── task3_workflow_canvas.png          # Task 3 end-to-end classifier + Support AI Agent canvas
+    │   ├── task4_workflow_canvas.png          # Task 4 workflow with FastAPI HTTP tools, retries & Sheets
+    │   └── task4_escalation_sheet.png         # Populated TaskFlow_Escalation_Tickets Google Sheet
+    ├── data/
+    │   ├── help_content.csv                   # 15 structured TaskFlow FAQs (orders, plans, bugs)
+    │   ├── generate_orders.py                 # Deterministic Python script to generate sample orders
+    │   └── orders.csv                         # 25 generated fake orders (ORD-1001 through ORD-1025)
+    ├── tools/
+    │   └── order_api.py                       # Task 4: FastAPI service for /order-status & /help-content
+    ├── prompts/
+    │   ├── system_prompt.md                   # Support message classification prompt & tie-breaker rules
+    │   └── classifier_schema.json             # Formal JSON output schema definition
+    ├── workflows/
+    │   ├── 01_message_classifier.json         # Task 1: n8n classifier, guard & JSON validator workflow
+    │   ├── 02_data_source_reader.json         # Task 2: n8n CSV reader & parser verification workflow
+    │   ├── 03_taskflow_support_agent.json     # Task 3: End-to-end classifier + grounded Support AI Agent
+    │   └── 04_taskflow_support_agent.json     # Task 4: Support Agent + FastAPI HTTP tools + Sheets escalation
+    ├── evals/
+    │   ├── sample_messages.json               # 20 synthetic support messages + 1 HTTP 400 guard test
+    │   ├── run_classifier_eval.py             # Automated classifier evaluation runner script
+    │   ├── classifier_results.md              # Complete 21-case pass/fail report
+    │   └── test_task4_tool.py                 # Task 4: 5-case FastAPI endpoint verification script
+    ├── .env.example                           # Environment variable template (no API keys committed)
+    ├── .gitignore
+    ├── requirements.txt
+    └── README.md
 
 ## JSON Schema & Routing Rules
 
 Every valid classification output conforms strictly to `prompts/classifier_schema.json`:
 
 | Field | Type | Allowed Values / Format | Description |
-| --- | --- | --- | --- |
+| :--- | :--- | :--- | :--- |
 | `category` | `string` | `"order"`, `"billing"`, `"bug"`, `"other"` | Primary support queue for routing |
 | `urgency` | `string` | `"low"`, `"medium"`, `"high"` | Triage priority derived from customer impact |
-| `order_ref` | `string | null` | `"TF-XXXX"` / `"ORD-XXXX"` or `null` | Extracted TaskFlow order ID if tied to a purchase; otherwise `null` |
+| `order_ref` | `string \| null` | `"TF-XXXX"` / `"ORD-XXXX"` or `null` | Extracted TaskFlow order ID if tied to a purchase; otherwise `null` |
 | `summary` | `string` | Non-empty single-line string | Concise one-sentence summary with line breaks stripped |
 
 ### Tie-Breaker & Reference Rules
 
-* **Multi-Intent Priority:** When a single message contains two distinct problems, the **more urgent problem wins** (`high > medium > low`). If both problems share equal urgency, the **first issue mentioned** wins.
-* **False-Positive Order ID Guard:** Order codes are extracted only when referring to an actual order or purchase. Non-order mentions (e.g., *"my colleague TF-1004 said to email you"*) resolve to `"order_ref": null`.
+- **Multi-Intent Priority:** When a single message contains two distinct problems, the **more urgent problem wins** (`high > medium > low`). If both problems share equal urgency, the **first issue mentioned** wins.
+- **False-Positive Order ID Guard:** Order codes are extracted only when referring to an actual order or purchase. Non-order mentions (e.g., *"my colleague TF-1004 said to email you"*) resolve to `"order_ref": null`.
 
 ## How to Run the Evaluation Suite
 
@@ -275,20 +243,14 @@ Follow these steps to reproduce the 21-case classifier evaluation run:
 
 ### Step 1: Clone the Repository
 
-```bash
-git clone [https://github.com/KhurramDevOps/taskflow-ai-support-agent.git](https://github.com/KhurramDevOps/taskflow-ai-support-agent.git)
-cd taskflow-ai-support-agent
-
-```
+    git clone https://github.com/KhurramDevOps/taskflow-ai-support-agent.git
+    cd taskflow-ai-support-agent
 
 ### Step 2: Start n8n & Import the Workflow
 
 1. Start your local n8n instance on port `5678`:
-```bash
-NODE_FUNCTION_ALLOW_BUILTIN=fs npx n8n
 
-```
-
+       NODE_FUNCTION_ALLOW_BUILTIN=fs npx n8n
 
 2. Open `http://localhost:5678` in your browser and create a new workflow.
 3. Click **⋮ (top right) → Import from File** and select `workflows/01_message_classifier.json`.
@@ -299,40 +261,28 @@ NODE_FUNCTION_ALLOW_BUILTIN=fs npx n8n
 
 Open a second terminal window inside `taskflow-ai-support-agent/` and install the dependencies:
 
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-
-```
+    python3 -m venv .venv
+    source .venv/bin/activate
+    pip install -r requirements.txt
 
 ### Step 4: Configure Environment Variables
 
 Copy `.env.example` to `.env` (never commit `.env` to GitHub):
 
-```bash
-cp .env.example .env
-
-```
+    cp .env.example .env
 
 Verify the default values in `.env`:
 
-```env
-N8N_WEBHOOK_URL=http://localhost:5678/webhook/classify-message
-REQUEST_DELAY_SEC=3.5
-
-```
+    N8N_WEBHOOK_URL=http://localhost:5678/webhook/classify-message
+    REQUEST_DELAY_SEC=3.5
 
 ### Step 5: Run the Evaluation Script
 
 Execute the batch runner to test all 20 synthetic support messages plus the HTTP `400` input sanitization guard:
 
-```bash
-python evals/run_classifier_eval.py
+    python evals/run_classifier_eval.py
 
-```
-
-The script prints live `PASS`/`FAIL` results in the terminal and writes the complete report table to [`evals/classifier_results.md`](https://www.google.com/search?q=evals/classifier_results.md).
+The script prints live `PASS`/`FAIL` results in the terminal and writes the complete report table to [`evals/classifier_results.md`](evals/classifier_results.md).
 
 ## Validation & Failure Handling
 
@@ -340,41 +290,34 @@ The JavaScript validation node (`Code` node) repairs recoverable formatting defe
 
 ### 1. Recoverable Malformed JSON (Repaired)
 
-* **Raw LLM Output:**
-```json
-{"category": "order", "urgency": "high", "order_ref": "TF-1004", "summary": "Upgrade pending.",}
+- **Raw LLM Output:**
 
-```
+      {"category": "order", "urgency": "high", "order_ref": "TF-1004", "summary": "Upgrade pending.",}
 
-
-* **Validator Action:** Strips markdown code fences and removes the trailing comma before `}`, returning `"valid": true, "repaired": true, "repair_notes": ["Stripped markdown code fences", "Removed trailing comma"]`.
+- **Validator Action:** Strips markdown code fences and removes the trailing comma before `}`, returning `"valid": true, "repaired": true, "repair_notes": ["Stripped markdown code fences", "Removed trailing comma"]`.
 
 ### 2. Unrecoverable Schema Error or Empty Input (Rejected)
 
-* **Failing Input / Output:** Sending whitespace-only `"text": "   "` to `/webhook/classify-message` (or an LLM response missing a required field such as `"urgency"`).
-* **Validator Action:** Blocked from downstream execution with HTTP `400`:
-```json
-{
-  "valid": false,
-  "repaired": false,
-  "repair_notes": [],
-  "error": "Rejected: support message text is empty",
-  "data": null
-}
+- **Failing Input / Output:** Sending whitespace-only `"text": "   "` to `/webhook/classify-message` (or an LLM response missing a required field such as `"urgency"`).
+- **Validator Action:** Blocked from downstream execution with HTTP `400`:
 
-```
-
-
+      {
+        "valid": false,
+        "repaired": false,
+        "repair_notes": [],
+        "error": "Rejected: support message text is empty",
+        "data": null
+      }
 
 ## Evaluation Summary & Key Edge Cases
 
-* **Classifier Prompt Evaluation (`MSG-01` – `MSG-20`):** **20 / 20 PASSED (100.0%)**
-* **Input Sanitization Guard Test (`MSG-21`):** **1 / 1 PASSED (100.0%)** *(tracked separately from prompt accuracy)*
+- **Classifier Prompt Evaluation (`MSG-01` – `MSG-20`):** **20 / 20 PASSED (100.0%)**
+- **Input Sanitization Guard Test (`MSG-21`):** **1 / 1 PASSED (100.0%)** *(tracked separately from prompt accuracy)*
 
-Full results for all 21 cases are available in [`evals/classifier_results.md`](https://www.google.com/search?q=evals/classifier_results.md). Below are representative edge cases demonstrating multi-intent routing, false-positive ID filtering, minimal text handling, and input rejection:
+Full results for all 21 cases are available in [`evals/classifier_results.md`](evals/classifier_results.md). Below are representative edge cases demonstrating multi-intent routing, false-positive ID filtering, minimal text handling, and input rejection:
 
 | ID | Edge Case | Input Message | Returned Output | Result |
-| --- | --- | --- | --- | --- |
+| :--- | :--- | :--- | :--- | :--- |
 | **MSG-04** | Multi-intent (`order` + `billing`, equal urgency) | *"Two things: first, order TF-1027 for 10 extra guest seats is still stuck in 'pending' after 48 hours, and second, we were billed twice on our corporate card for it."* | `{"category": "order", "urgency": "high", "order_ref": "TF-1027", ...}` | **PASS** |
 | **MSG-09** | Multi-intent (`billing` + `bug`, equal urgency) | *"Our auto-renewal payment failed even though our Visa card is valid, and every time I click 'Update Payment Method' in Settings the billing page throws a blank white screen."* | `{"category": "billing", "urgency": "high", "order_ref": null, ...}` | **PASS** |
 | **MSG-17** | Single-word greeting | *"hi"* | `{"category": "other", "urgency": "low", "order_ref": null, ...}` | **PASS** |
@@ -388,36 +331,32 @@ To ground the support agent in TaskFlow's own data without touching real custome
 ### 1. Data Sources & Schemas
 
 | File | Records | Schema / Columns | Purpose |
-| --- | --- | --- | --- |
-| [`data/help_content.csv`](https://www.google.com/search?q=data/help_content.csv) | **15 FAQs** | `faq_id`, `category`, `question`, `answer`, `last_updated` | Structured knowledge base covering `orders` (5), `plans` (5), and `bugs` (5) |
-| [`data/orders.csv`](https://www.google.com/search?q=data/orders.csv) | **25 Orders** | `order_id`, `customer_name`, `customer_email`, `plan`, `status`, `amount_usd`, `last_update`, `notes` | Synthetic order table (`ORD-1001`–`ORD-1025`) covering `active`, `pending_payment`, `processing`, `failed`, `cancelled`, and `refunded` statuses |
+| :--- | :--- | :--- | :--- |
+| [`data/help_content.csv`](data/help_content.csv) | **15 FAQs** | `faq_id`, `category`, `question`, `answer`, `last_updated` | Structured knowledge base covering `orders` (5), `plans` (5), and `bugs` (5) |
+| [`data/orders.csv`](data/orders.csv) | **25 Orders** | `order_id`, `customer_name`, `customer_email`, `plan`, `status`, `amount_usd`, `last_update`, `notes` | Synthetic order table (`ORD-1001`–`ORD-1025`) covering `active`, `pending_payment`, `processing`, `failed`, `cancelled`, and `refunded` statuses |
 
 ### 2. Reproducing the Sample Orders
 
-[`data/generate_orders.py`](https://www.google.com/search?q=data/generate_orders.py) uses Python 3 standard libraries (`csv`, `random`, `datetime`, `pathlib`) with a fixed seed (`SEED = 42`) so anyone cloning this repository can deterministically regenerate `data/orders.csv`:
+[`data/generate_orders.py`](data/generate_orders.py) uses Python 3 standard libraries (`csv`, `random`, `datetime`, `pathlib`) with a fixed seed (`SEED = 42`) so anyone cloning this repository can deterministically regenerate `data/orders.csv`:
 
-```bash
-python3 data/generate_orders.py
-
-```
+    python3 data/generate_orders.py
 
 ### 3. Verifying n8n Data Ingestion
 
-The workflow [`workflows/02_data_source_reader.json`](https://www.google.com/search?q=workflows/02_data_source_reader.json) reads both local CSV files in parallel branches using **Read/Write Files from Disk** and **Extract from File (CSV)** nodes.
+The workflow [`workflows/02_data_source_reader.json`](workflows/02_data_source_reader.json) reads both local CSV files in parallel branches using **Read/Write Files from Disk** and **Extract from File (CSV)** nodes.
 
 1. Start n8n with file-read permission granted to the local `data/` directory:
-```bash
-N8N_RESTRICT_FILE_ACCESS_TO="\$(pwd)/data" npx n8n start
 
-```
-
+       N8N_RESTRICT_FILE_ACCESS_TO="$(pwd)/data" npx n8n start
 
 2. Import `workflows/02_data_source_reader.json` into n8n and click **Execute workflow**.
 3. Confirm that the orders branch outputs **25 items** (`ORD-1001`–`ORD-1025`) and the help content branch outputs **15 items** (`FAQ-01`–`FAQ-15`).
 
+![Task 2 n8n Workflow Execution](assets/task2_workflow_canvas.png)
+
 | Parsed Orders Output (25 Rows) | Parsed Help Content Output (15 Rows) |
-| --- | --- |
-|  |  |
+| :---: | :---: |
+| ![Orders CSV Output](assets/task2_orders_output.png) | ![Help Content CSV Output](assets/task2_help_output.png) |
 
 ## Synthetic Data Disclaimer
 
