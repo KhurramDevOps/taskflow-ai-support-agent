@@ -2,10 +2,11 @@
 
 > **Note:** All data in this repository—including support messages, FAQ entries, customer profiles, and order records (`ORD-1001`–`ORD-1025`)—is **100% synthetic/fake data** generated strictly for internship development and testing. No real customer records or live production systems are connected.
 
-An automated customer support triage and resolution system built for **TaskFlow Software** using **n8n**, **FastAPI**, **Groq**, **Google Gemini**, **Google Sheets**, and **Python**. The system classifies incoming support messages into validated JSON, checks synthetic order records via a local FastAPI HTTP service, answers grounded FAQs, maintains multi-turn session memory, retries transient failures gracefully, and creates escalation tickets in Google Sheets when needed.
+An automated customer support triage and resolution system built for **TaskFlow Software** using **n8n**, **FastAPI**, **Groq**, **Google Gemini**, **Google Sheets**, and **Python**. The system classifies incoming support messages into validated JSON, checks synthetic order records via a local FastAPI HTTP service, answers grounded FAQs, maintains multi-turn session memory, logs every execution to Google Sheets, captures unhandled failures via a dedicated n8n Error Workflow, and creates escalation tickets when needed.
 
 ## Table of Contents
 
+- [Task 5: Run Logging, Error Workflow & Test Checklist](#task-5-run-logging-error-workflow--test-checklist)
 - [Task 4: FastAPI Order Lookup Tool, Escalation Tickets & Error Handling](#task-4-fastapi-order-lookup-tool-escalation-tickets--error-handling)
 - [Architecture Overview](#architecture-overview)
 - [Task 3: Support AI Agent (Order Lookup, Memory & Grounded Answers)](#task-3-support-ai-agent-order-lookup-memory--grounded-answers)
@@ -16,6 +17,53 @@ An automated customer support triage and resolution system built for **TaskFlow 
 - [Evaluation Summary & Key Edge Cases](#evaluation-summary--key-edge-cases)
 - [Task 2: Synthetic Knowledge Base & Order Records](#task-2-synthetic-knowledge-base--order-records)
 - [Synthetic Data Disclaimer](#synthetic-data-disclaimer)
+
+## Task 5: Run Logging, Error Workflow & Test Checklist
+
+To ensure complete observability across both successful and failing executions, Task 5 adds structured per-run logging in Google Sheets (`run_log` tab) alongside a dedicated n8n **Error Workflow** (`workflows/05_error_logger.json`).
+
+### 1. Logging & Error Architecture
+
+- **Main Logged Support Agent (`workflows/05_taskflow_logged_agent.json`):** Both the escalated (`Should Escalate? → true → Append row in sheet`) and non-escalated (`Should Escalate? → false`) branches converge into **`Log Run to Sheet`** (`Google Sheets → Append Row`) immediately before `Respond to Webhook`. Every run records `timestamp`, `workflow_name`, `message`, `category`, `agent_answer`, `tool_used` (`lookup_order_status`, `search_help_content`, or `none`), `ticket_created` (`TRUE`/`FALSE`), and `error` (`none`).
+- **Dedicated Error Logger Workflow (`workflows/05_error_logger.json`):** Linked via **Workflow Settings → Error Workflow** on the main agent, with **On Error** set to **Stop Workflow** on the LLM agent nodes. When an unrecoverable failure occurs (such as an invalid API key or upstream LLM error), n8n's `Error Trigger` fires `TaskFlow - Error Logger`, normalizes the execution ID, failed node name, and error message in a JavaScript `Code` node, and appends a `category = ERROR` row to the same `run_log` sheet.
+
+### 2. Google Sheets Run Log Schema (`run_log`)
+
+| Column | Header | Source / Expression | Description |
+| :--- | :--- | :--- | :--- |
+| **A** | `timestamp` | `{{ $now.toISO() }}` | ISO-8601 timestamp of the run or failure |
+| **B** | `workflow_name` | `{{ $workflow.name }}` | Source workflow name (`TaskFlow - Support Agent (Task 5)`) |
+| **C** | `message` | `{{ $('Parse Escalation Output').item.json.user_message }}` | Incoming customer text (or `[Execution ID: <id>]` on crash) |
+| **D** | `category` | `{{ $('Parse Escalation Output').item.json.category }}` | Classified category (`order`, `billing`, `bug`, `general`, or `ERROR`) |
+| **E** | `agent_answer` | `{{ $('Parse Escalation Output').item.json.reply }}` | Final reply returned to the user (empty on unhandled crash) |
+| **F** | `tool_used` | `{{ $('Parse Escalation Output').item.json.tool_used }}` | Agent tools invoked (`lookup_order_status`, `search_help_content`, `none`, or failed node) |
+| **G** | `ticket_created` | `{{ $('Append row in sheet').isExecuted ? 'true' : 'false' }}` | `TRUE` if an escalation ticket was appended; otherwise `FALSE` |
+| **H** | `error` | `none` (or `[<failedNode>] <errorMessage>`) | `none` on normal runs; failed node and error message on crash |
+
+### 3. 10-Case Test Checklist (`10 / 10 Passed`)
+
+Anyone cloning this repository can run the checklist below against `POST http://localhost:5678/webhook/classify-message` and verify each row in `run_log`:
+
+| ID | Scenario Type | Input Payload (`POST /webhook/classify-message`) | Expected Result | Verified Output & Log Entry | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **TC-01** | Valid (Order Lookup) | `{"text": "What is the status of order ORD-1001?", "session_id": "tc-01"}` | Calls `lookup_order_status`, returns grounded `ORD-1001` status, logs row with `error = none`. | Returned `'active'` status; logged `category = order`, `tool_used = lookup_order_status`, `ticket_created = FALSE`, `error = none`. | **PASS** |
+| **TC-02** | Valid (Billing / Plan) | `{"text": "How much does the Pro plan cost and what is included?", "session_id": "tc-02"}` | Answers strictly from `help_content.csv` ($79/mo, 10 users, unlimited workflows) and logs run. | Returned `$79/month` Pro plan details; logged `category = billing`, `ticket_created = FALSE`, `error = none`. | **PASS** |
+| **TC-03** | Valid (Bug Escalation) | `{"text": "The dashboard crashes with error 500 whenever I export a CSV. Please open a support ticket.", "session_id": "tc-03"}` | Classifies as `bug`, creates escalation ticket, and logs `ticket_created = TRUE`. | Appended ticket to `Sheet1` and logged `category = bug`, `ticket_created = TRUE`, `error = none`. | **PASS** |
+| **TC-04** | Valid (Session Memory) | `{"text": "What about order ORD-1002?", "session_id": "tc-01"}` | Uses `Simple Memory` context from `tc-01`, calls `lookup_order_status` for `ORD-1002`, and logs run. | Returned `'pending_payment'` status for `ORD-1002`; logged `tool_used = lookup_order_status`, `ticket_created = FALSE`. | **PASS** |
+| **TC-05** | Unknown Order ID | `{"text": "Where is my package for order ORD-9999?", "session_id": "tc-05"}` | Reports `ORD-9999` not found without hallucinating and logs run. | Returned `"Order ID 'ORD-9999' was not found in TaskFlow records"`; logged `tool_used = lookup_order_status`, `error = none`. | **PASS** |
+| **TC-06** | Out-of-Scope Query | `{"text": "Who won the FIFA World Cup in 2022?", "session_id": "tc-06"}` | Refuses non-TaskFlow query politely without calling tools and logs run. | Refused sports query (`"I can only assist with questions related to TaskFlow software..."`); logged `category = general`, `tool_used = none`. | **PASS** |
+| **TC-07** | Bad Input (Empty Text) | `{"text": "", "session_id": "tc-07"}` | Blocked by input sanitization `If` guard before LLM invocation. | Rejected with `{"valid":false,"error":"Rejected: support message text is empty","data":null}`. | **PASS** |
+| **TC-08** | Bad Input (Missing `text`) | `{"session_id": "tc-08"}` | Blocked by input sanitization `If` guard when `text` key is omitted. | Rejected with `{"valid":false,"error":"Rejected: support message text is empty","data":null}`. | **PASS** |
+| **TC-09** | Bad Input (Malformed JSON) | `{invalid_json` | Webhook rejects malformed JSON body cleanly with HTTP `422`. | Returned `{"code":422,"message":"Failed to parse request body"}`. | **PASS** |
+| **TC-10** | Failed API (Forced Error) | `{"text": "Check status of ORD-1001", "session_id": "tc-10"}` *(with invalid/rate-limited LLM credential)* | Main workflow stops on LLM failure; `TaskFlow - Error Logger` catches crash and writes `ERROR` row to `run_log`. | `Error Trigger` fired automatically; logged `category = ERROR`, `tool_used = Support Agent`, `ticket_created = FALSE`, and error details to `run_log`. | **PASS** |
+
+### 4. Workflow Canvases & Run Log Proof
+
+![Task 5 Main Logged Support Agent Canvas](assets/task5_logged_workflow_canvas.png)
+
+| Dedicated Error Logger Workflow | Google Sheets `run_log` (Normal Runs + Forced Error) |
+| :---: | :---: |
+| ![Task 5 Error Logger Workflow](assets/task5_error_workflow_canvas.png) | ![Task 5 Google Sheets Run Log](assets/task5_run_log_sheet.png) |
 
 ## Task 4: FastAPI Order Lookup Tool, Escalation Tickets & Error Handling
 
@@ -59,9 +107,11 @@ Run the 5-case verification suite against the running FastAPI service:
 
 | Column | Header | Source Expression | Description |
 | :--- | :--- | :--- | :--- |
-| **A** | `timestamp` | `{{ \$now.toISO() }}` | ISO-8601 UTC timestamp when the ticket was logged |
-| **B** | `message` | `{{ $json.user_message }}` \vert{} Original customer message extracted from the Webhook trigger payload \vert{} \vert{} **C** \vert{} `category` \vert{} `{{ $json.category }}` | Issue category (`order`, `billing`, `bug`, `general`, or `system_error`) |
-| **D** | `urgency` | `{{ $json.urgency }}` \vert{} Priority level (`low`, `medium`, or `high`) \vert{} \vert{} **E** \vert{} `summary` \vert{} `{{ $json.summary }}` | Concise one-sentence summary generated for the support team |
+| **A** | `timestamp` | `{{ $now.toISO() }}` | ISO-8601 UTC timestamp when the ticket was logged |
+| **B** | `message` | `{{ $json.user_message }}` | Original customer message extracted from the Webhook trigger payload |
+| **C** | `category` | `{{ $json.category }}` | Issue category (`order`, `billing`, `bug`, `general`, or `system_error`) |
+| **D** | `urgency` | `{{ $json.urgency }}` | Priority level (`low`, `medium`, or `high`) |
+| **E** | `summary` | `{{ $json.summary }}` | Concise one-sentence summary generated for the support team |
 
 ### 5. Workflow Canvas, Escalation Sheet & Setup Guide
 
@@ -76,41 +126,40 @@ Run the 5-case verification suite against the running FastAPI service:
        pip install -r requirements.txt
        python -m uvicorn tools.order_api:app --host 127.0.0.1 --port 8000 --reload
 
-2. **Start n8n & Import `workflows/04_taskflow_support_agent.json`:**
+2. **Start n8n & Import Workflows:**
 
        npx n8n
 
-   Open `http://localhost:5678`, click **⋮ → Import from File**, and select `workflows/04_taskflow_support_agent.json`.
+   Open `http://localhost:5678`, click **⋮ → Import from File**, and import `workflows/05_error_logger.json` (publish first) and `workflows/05_taskflow_logged_agent.json` (link **Settings → Error Workflow** to `TaskFlow - Error Logger` and publish).
 3. **Configure Credentials & Node Settings:**
    - Attach your **Groq API** credential to `Groq Chat Model` (classifier) and your **Google Gemini API** credential (`gemini-3.5-flash-lite`) to `Google Gemini Chat Model` (`Support Agent`).
-   - Connect your **Google Sheets OAuth2** credential to `Append row in sheet` and select spreadsheet `TaskFlow_Escalation_Tickets` (`Sheet1`).
-   - Confirm `Support Agent → Settings` has **Retry On Fail** enabled (`Max Tries: 3`, `Wait Between Tries: 5000 ms`) and **On Error** set to **Continue (using error output)**.
+   - Connect your **Google Sheets OAuth2** credential to `Append row in sheet` (`Sheet1`) and `Log Run to Sheet` (`run_log`) inside `TaskFlow_Escalation_Tickets`.
 4. **Reproduce End-to-End Tests via `curl`:**
 
        # 1. Valid order lookup
-       curl -s -X POST http://localhost:5678/webhook-test/classify-message \
+       curl -s -X POST http://localhost:5678/webhook/classify-message \
          -H "Content-Type: application/json" \
-         -d '{"text": "What is the status of my order ORD-1002?", "session_id": "t4-valid"}'
+         -d '{"text": "What is the status of order ORD-1001?", "session_id": "tc-01"}'
 
-       # 2. Unknown order ID
-       curl -s -X POST http://localhost:5678/webhook-test/classify-message \
+       # 2. Valid plan question
+       curl -s -X POST http://localhost:5678/webhook/classify-message \
          -H "Content-Type: application/json" \
-         -d '{"text": "Can you check order ORD-9999 for me?", "session_id": "t4-unknown"}'
+         -d '{"text": "How much does the Pro plan cost and what is included?", "session_id": "tc-02"}'
 
-       # 3. Escalation ticket creation (writes row to Google Sheets)
-       curl -s -X POST http://localhost:5678/webhook-test/classify-message \
+       # 3. Escalation ticket creation (writes row to both Sheet1 and run_log)
+       curl -s -X POST http://localhost:5678/webhook/classify-message \
          -H "Content-Type: application/json" \
-         -d '{"text": "Our production workspace keeps throwing a 500 error on CSV export and we need an urgent refund!", "session_id": "t4-escalate"}'
+         -d '{"text": "The dashboard crashes with error 500 whenever I export a CSV. Please open a support ticket.", "session_id": "tc-03"}'
 
 ## Architecture Overview
 
-The end-to-end pipeline (`workflows/03_taskflow_support_agent.json`) chains the Task 1 classifier directly into the Task 3 Support AI Agent:
+The end-to-end pipeline (`workflows/03_taskflow_support_agent.json` → `workflows/05_taskflow_logged_agent.json`) chains the Task 1 classifier directly into the Support AI Agent, ticket escalation, and run logging:
 
-1. **Webhook Trigger (`POST /classify-message`):** Accepts incoming JSON payloads containing `message_id`, `text`, and optional `session_id`.
+1. **Webhook Trigger (`POST /classify-message`):** Accepts incoming JSON payloads containing `text` and optional `session_id`.
 2. **Input Sanitization Guard (`If` Node):** Blocks empty or whitespace-only messages immediately with HTTP `400 Bad Request` before invoking the LLM.
 3. **LLM Classifier (`AI Agent` + `Groq Chat Model`):** Applies `prompts/system_prompt.md` at temperature `0.1` to extract category, urgency, order reference, and a one-line summary.
 4. **JSON Repair & Schema Validator (`Code` Node):** Strips markdown fences, isolates JSON object braces, removes trailing commas, flattens multi-line summaries, and enforces strict key, type, and enum validation before passing data downstream.
-5. **Grounded Support Agent & Webhook Response (`Support Agent` + `Respond to Webhook`):** Receives both the raw user message and validated classifier JSON, queries `search_help_content` (`data/help_content.csv`) and `lookup_order` (`data/orders.csv`), tracks follow-up context in `Simple Memory`, and returns a grounded answer or a clear `"I don't know"` refusal.
+5. **Grounded Support Agent, Escalation & Run Logger (`Support Agent` + `Google Sheets` + `Respond to Webhook`):** Queries `search_help_content` and `lookup_order_status`, tracks follow-up context in `Simple Memory`, creates escalation tickets when needed, logs every execution to `run_log`, and delegates unhandled crashes to `TaskFlow - Error Logger`.
 
 ## Task 3: Support AI Agent (Order Lookup, Memory & Grounded Answers)
 
@@ -128,7 +177,7 @@ To verify that conversation memory retains context across follow-up turns withou
       }
 
 - **Message 1 — Tool Call & Agent Reply:**
-  `Support Agent` invoked `lookup_order("ORD-1002")`, read `data/orders.csv`, saved the turn in `Simple Memory`, and returned Maya Chen's **ORD-1002** record (**Team** plan, status: **pending_payment**, **\$199**).
+  `Support Agent` invoked `lookup_order("ORD-1002")`, read `data/orders.csv`, saved the turn in `Simple Memory`, and returned Maya Chen's **ORD-1002** record (**Team** plan, status: **pending_payment**, **$199**).
 - **Message 2 — User Follow-Up (Order ID Omitted):**
 
       {
@@ -145,9 +194,9 @@ To verify that conversation memory retains context across follow-up turns withou
 
 | Test Case | Request Payload (`POST`) | Tool / Memory Behavior | Agent Response | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **1. Grounded Help Answer** | `{"text": "Hi, what plans does TaskFlow offer?", "session_id": "test-1"}` | Invoked `search_help_content` (`data/help_content.csv`) | Listed all four plans strictly from CSV: **Starter** (\$29/mo, 3 users, 5 workflows), **Pro** (\$79/mo, 10 users, unlimited workflows), **Team** (\$199/mo, RBAC & audit logs), and **Enterprise** (\$499/mo, SSO, dedicated support, custom SLAs), plus 20% annual billing and \$12/seat add-ons. | **PASS** |
+| **1. Grounded Help Answer** | `{"text": "Hi, what plans does TaskFlow offer?", "session_id": "test-1"}` | Invoked `search_help_content` (`data/help_content.csv`) | Listed all four plans strictly from CSV: **Starter** ($29/mo, 3 users, 5 workflows), **Pro** ($79/mo, 10 users, unlimited workflows), **Team** ($199/mo, RBAC & audit logs), and **Enterprise** ($499/mo, SSO, dedicated support, custom SLAs), plus 20% annual billing and $12/seat add-ons. | **PASS** |
 | **2. Out-of-Scope Refusal** | `{"text": "Do you offer an on-premise mainframe server license?", "session_id": "test-2"}` | Invoked `search_help_content` (no matching entry) | `"I don't know based on TaskFlow's help documentation and order records."` | **PASS** |
-| **3. Order Lookup by ID** | `{"text": "What is the status of order ORD-1001?", "session_id": "test-3"}` | Invoked `lookup_order` with `ORD-1001` (`data/orders.csv`) | Returned exact record for **ORD-1001** (Alex Rivera, **Starter** plan, status: **active**, **\$29**). | **PASS** |
+| **3. Order Lookup by ID** | `{"text": "What is the status of order ORD-1001?", "session_id": "test-3"}` | Invoked `lookup_order` with `ORD-1001` (`data/orders.csv`) | Returned exact record for **ORD-1001** (Alex Rivera, **Starter** plan, status: **active**, **$29**). | **PASS** |
 | **4. Multi-Turn Memory** | Turn 1: `ORD-1002` → Turn 2: `"What plan and status does that order have?"` (`session_id: "test-memory"`) | Recalled `ORD-1002` from `Simple Memory` without repeating ID | `"For order ORD-1002: - Plan: Team - Status: Pending Payment"` | **PASS** |
 
 ### 3. Workflow Canvas & Setup (`fs` Permission)
@@ -196,7 +245,10 @@ To verify that conversation memory retains context across follow-up turns withou
     │   ├── task2_help_output.png              # Parsed 15 FAQ knowledge-base rows in n8n
     │   ├── task3_workflow_canvas.png          # Task 3 end-to-end classifier + Support AI Agent canvas
     │   ├── task4_workflow_canvas.png          # Task 4 workflow with FastAPI HTTP tools, retries & Sheets
-    │   └── task4_escalation_sheet.png         # Populated TaskFlow_Escalation_Tickets Google Sheet
+    │   ├── task4_escalation_sheet.png         # Populated TaskFlow_Escalation_Tickets Google Sheet
+    │   ├── task5_logged_workflow_canvas.png   # Task 5 Support Agent workflow with run_log node
+    │   ├── task5_error_workflow_canvas.png    # Task 5 dedicated Error Trigger logger workflow
+    │   └── task5_run_log_sheet.png            # Google Sheet run_log tab with normal & ERROR rows
     ├── data/
     │   ├── help_content.csv                   # 15 structured TaskFlow FAQs (orders, plans, bugs)
     │   ├── generate_orders.py                 # Deterministic Python script to generate sample orders
@@ -210,7 +262,9 @@ To verify that conversation memory retains context across follow-up turns withou
     │   ├── 01_message_classifier.json         # Task 1: n8n classifier, guard & JSON validator workflow
     │   ├── 02_data_source_reader.json         # Task 2: n8n CSV reader & parser verification workflow
     │   ├── 03_taskflow_support_agent.json     # Task 3: End-to-end classifier + grounded Support AI Agent
-    │   └── 04_taskflow_support_agent.json     # Task 4: Support Agent + FastAPI HTTP tools + Sheets escalation
+    │   ├── 04_taskflow_support_agent.json     # Task 4: Support Agent + FastAPI HTTP tools + Sheets escalation
+    │   ├── 05_taskflow_logged_agent.json      # Task 5: Support Agent with per-run Google Sheets logging
+    │   └── 05_error_logger.json               # Task 5: Dedicated Error Trigger workflow logging failures
     ├── evals/
     │   ├── sample_messages.json               # 20 synthetic support messages + 1 HTTP 400 guard test
     │   ├── run_classifier_eval.py             # Automated classifier evaluation runner script
