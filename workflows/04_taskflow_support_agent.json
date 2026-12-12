@@ -180,8 +180,8 @@
       "type": "n8n-nodes-base.httpRequestTool",
       "typeVersion": 4.5,
       "position": [
-        896,
-        192
+        944,
+        208
       ],
       "id": "dc823ad9-58b3-4a36-8628-e5f2e9334453",
       "name": "lookup_order_status",
@@ -301,8 +301,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        960,
-        -160
+        976,
+        -176
       ],
       "id": "5ca52753-6d4c-44d8-b35e-cb1d796183bf",
       "name": "Parse Escalation Output"
@@ -449,6 +449,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Parse Escalation Output",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -553,7 +560,7 @@
     "executionOrder": "v1",
     "binaryMode": "separate"
   },
-  "versionId": "3b33631e-c7b6-439b-8668-c5af72245d4a",
+  "versionId": "fb45e5c4-efd2-475a-a1a5-95c6099a77cb",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "266d266f4c6dd5ce02c39323e67fec11d7afd6b2de2bdae901efeecd8f7f05c0"
