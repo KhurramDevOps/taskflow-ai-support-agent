@@ -1,0 +1,199 @@
+{
+  "name": "TaskFlow - Error Logger",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        -384,
+        -64
+      ],
+      "id": "88f44e17-9483-4237-b48b-c5aadc8aeefc",
+      "name": "Error Trigger"
+    },
+    {
+      "parameters": {
+        "jsCode": "const payload = $input.first().json || {};\nconst workflowName = payload.workflow?.name || 'TaskFlow - Support Agent';\nconst execution = payload.execution || {};\nconst errObj = execution.error || {};\n\nconst failedNode = errObj.node?.name || execution.lastNodeExecuted || 'unknown_node';\nconst errorMessage = errObj.message || errObj.description || 'Unknown workflow execution error';\n\n// Recover original user text if available in execution context\nlet userMessage = '';\ntry {\n  const triggerInput = payload.trigger?.error?.context?.data || {};\n  userMessage = triggerInput.body?.text || triggerInput.text || '';\n} catch (e) {\n  userMessage = '';\n}\n\nreturn [\n  {\n    json: {\n      timestamp: new Date().toISOString(),\n      workflow_name: workflowName,\n      message: userMessage || `[Execution ID: ${execution.id || 'N/A'}]`,\n      category: 'ERROR',\n      reply: '',\n      tool_used: failedNode,\n      ticket_created: 'false',\n      error: `[${failedNode}] ${errorMessage}`\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -160,
+        -64
+      ],
+      "id": "6e55787c-5f2b-46fd-aa40-d5ed038a00b9",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1oD6pk4UMl_MJGqiPeUKnggnhKOBqFmTwWKBVCOe5oXg",
+          "mode": "list",
+          "cachedResultName": "TaskFlow_Escalation_Tickets",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1oD6pk4UMl_MJGqiPeUKnggnhKOBqFmTwWKBVCOe5oXg/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 989421486,
+          "mode": "list",
+          "cachedResultName": "run_log",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1oD6pk4UMl_MJGqiPeUKnggnhKOBqFmTwWKBVCOe5oXg/edit#gid=989421486"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $json.timestamp }}",
+            "workflow_name": "={{$json.workflow_name }}",
+            "message": "={{ $json.message }}",
+            "category": "={{ $json.category }}",
+            "agent_answer": "={{ $json.reply }}",
+            "tool_used": "={{ $json.tool_used }}",
+            "ticket_created": "={{ $json.ticket_created }}",
+            "error": "={{ $json.error }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "workflow_name",
+              "displayName": "workflow_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "category",
+              "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "agent_answer",
+              "displayName": "agent_answer",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "tool_used",
+              "displayName": "tool_used",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "ticket_created",
+              "displayName": "ticket_created",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "error",
+              "displayName": "error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        64,
+        -64
+      ],
+      "id": "7d5a1081-e5b5-4c8a-8cb1-e1f13a06ab4b",
+      "name": "Append row in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "yI19jG5vD5IUGRGY",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Append row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "ea627e5f-128d-44ed-b9b7-a7094d0d8635",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "266d266f4c6dd5ce02c39323e67fec11d7afd6b2de2bdae901efeecd8f7f05c0"
+  },
+  "nodeGroups": [],
+  "id": "Px9b14UKr4JbP9NN",
+  "tags": []
+}
