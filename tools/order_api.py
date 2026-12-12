@@ -21,6 +21,7 @@ NEXT_STEP_MAP = {
     "delivered": "Order has been delivered. Confirm receipt with the customer or offer return/support options.",
     "cancelled": "Order was cancelled. Confirm refund timeline (3-5 business days) or help place a new order.",
     "refunded": "Refund has been processed. Advise the customer to check their original payment method.",
+    "pending_payment": "Order is awaiting 3D Secure or payment confirmation. Advise the customer to complete card verification or retry payment within 24 hours.",
 }
 
 
