@@ -119,8 +119,8 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.5,
       "position": [
-        -208,
-        208
+        144,
+        288
       ],
       "id": "9ac6b872-862f-46be-a40a-448481ccbde4",
       "name": "Respond to Webhook1"
@@ -517,6 +517,130 @@
           "name": "Google Sheets account"
         }
       }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1oD6pk4UMl_MJGqiPeUKnggnhKOBqFmTwWKBVCOe5oXg",
+          "mode": "list",
+          "cachedResultName": "TaskFlow_Escalation_Tickets",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1oD6pk4UMl_MJGqiPeUKnggnhKOBqFmTwWKBVCOe5oXg/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 989421486,
+          "mode": "list",
+          "cachedResultName": "run_log",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1oD6pk4UMl_MJGqiPeUKnggnhKOBqFmTwWKBVCOe5oXg/edit#gid=989421486"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $now.toISO() }}",
+            "workflow_name": "={{ $workflow.name }}",
+            "message": "={{ $('Webhook').item.json.body?.text ?? '(empty or missing text)' }}",
+            "category": "rejected_input",
+            "agent_answer": "Rejected: support message text is empty",
+            "tool_used": "none",
+            "ticket_created": "false",
+            "error": "Rejected: support message text is empty"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "workflow_name",
+              "displayName": "workflow_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "category",
+              "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "agent_answer",
+              "displayName": "agent_answer",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "tool_used",
+              "displayName": "tool_used",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ticket_created",
+              "displayName": "ticket_created",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "error",
+              "displayName": "error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -112,
+        288
+      ],
+      "id": "5c5df83b-7497-4c0b-a331-2ec219f83949",
+      "name": "Log Rejected Input",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "yI19jG5vD5IUGRGY",
+          "name": "Google Sheets account"
+        }
+      }
     }
   ],
   "pinData": {},
@@ -543,7 +667,7 @@
         ],
         [
           {
-            "node": "Respond to Webhook1",
+            "node": "Log Rejected Input",
             "type": "main",
             "index": 0
           }
@@ -689,6 +813,17 @@
           }
         ]
       ]
+    },
+    "Log Rejected Input": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": true,
@@ -700,7 +835,7 @@
     "callerPolicy": "workflowsFromSameOwner",
     "availableInMCP": false
   },
-  "versionId": "b1fda19a-5350-45e1-a69d-aede61dc9fc4",
+  "versionId": "055aa7df-aa94-4f0e-9ad9-29a959f22c3d",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "266d266f4c6dd5ce02c39323e67fec11d7afd6b2de2bdae901efeecd8f7f05c0"
