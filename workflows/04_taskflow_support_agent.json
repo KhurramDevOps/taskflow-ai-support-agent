@@ -1,0 +1,564 @@
+{
+  "name": "task 4",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "classify-message",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        -608,
+        64
+      ],
+      "id": "3de88733-10b2-4b07-89cd-91863610081d",
+      "name": "Webhook",
+      "webhookId": "3d853b12-10c2-4eac-b8d8-ba1d1a4ca992"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "e8abea75-8662-4d2a-a6dd-88d733691926",
+              "leftValue": "={{ ($json.body?.text || $json.text || '').trim() }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        -432,
+        64
+      ],
+      "id": "26262ccb-51cc-41c0-b667-a26922d47e3c",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Classify this support message:\n{{ $json.body?.text || $json.text }}",
+        "options": {
+          "systemMessage": "You are a strict JSON classifier for TaskFlow Software's support inbox.\nAnalyze the incoming customer support message and return ONLY a single valid JSON object with NO markdown fences, NO explanations, and NO extra keys.\n\nRequired JSON schema:\n{\n  \"category\": \"order\" | \"billing\" | \"bug\" | \"other\",\n  \"urgency\": \"low\" | \"medium\" | \"high\",\n  \"order_ref\": string | null,\n  \"summary\": string\n}\n\nRules:\n1. MULTI-INTENT TIE-BREAKER (APPLY FIRST): If a message describes TWO problems, choose the category of the MORE URGENT problem (high > medium > low). If both problems are high-impact/equal urgency, ALWAYS choose the FIRST problem mentioned in the sentence:\n   - Example A: \"first, order TF-1027 is stuck in pending, second, we were billed twice\" -> both are high urgency, FIRST mentioned is order -> \"order\".\n   - Example B: \"auto-renewal payment failed, and clicking Update Payment throws a blank white screen\" -> both are high urgency, FIRST mentioned is payment failure -> \"billing\".\n2. \"category\":\n   - \"order\": order status, delivery/provisioning, cancellation, shipping, or plan tier received.\n   - \"billing\": invoices, duplicate charges, refunds, promo codes, payment failures, or subscription pricing.\n   - \"bug\": app crashes, 500 errors, broken buttons, login loops, API/webhook failures.\n   - \"other\": general inquiries, feature requests, greetings, unclear text, or gibberish.\n3. \"urgency\":\n   - \"high\": blocked access, system/500 crash, duplicate charge, stuck order >24h, or payment failure.\n   - \"medium\": failed promo code, minor feature glitch, refund status inquiry.\n   - \"low\": general questions, feature requests, greetings, or unclear messages.\n4. \"order_ref\": Extract the TaskFlow order ID (e.g., \"TF-1042\") ONLY if it refers to an actual purchase/order. If it refers to a colleague, person, or non-order reference (e.g., \"my colleague TF-1004\"), set to null. Never invent an order ID.\n5. \"summary\": A single concise sentence (max 15 words, no line breaks) summarizing the message."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        -32,
+        -208
+      ],
+      "id": "97a17cb8-3e0b-4de6-8b97-18a8eebc94a2",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-oss-20b",
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        -64,
+        0
+      ],
+      "id": "f5fe44dd-c331-42fd-b17f-8d44aeb1da9c",
+      "name": "Groq Chat Model",
+      "credentials": {
+        "groqApi": {
+          "id": "YbBAaDYrLWuql3HY",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"reply\": {{ JSON.stringify($('Parse Escalation Output').first().json.reply) }},\n  \"escalated\": {{ $('Parse Escalation Output').first().json.escalate }},\n  \"category\": {{ JSON.stringify($('Parse Escalation Output').first().json.category) }},\n  \"urgency\": {{ JSON.stringify($('Parse Escalation Output').first().json.urgency) }}\n}",
+        "options": {
+          "responseCode": "={{ 200 }}"
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1728,
+        -192
+      ],
+      "id": "14ac3c9c-60c8-400e-98cd-bde7488006c7",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"valid\": false,\n  \"repaired\": false,\n  \"repair_notes\": [],\n  \"error\": \"Rejected: support message text is empty\",\n  \"data\": null\n}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        -208,
+        208
+      ],
+      "id": "e36c3d6e-9012-4cf7-ace3-213f25e951ce",
+      "name": "Respond to Webhook1"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=User message: {{ $('Webhook').item.json.body.text }}\nClassifier JSON: {{ JSON.stringify($json) }}",
+        "options": {
+          "systemMessage": "You are the TaskFlow Support Agent. Answer customer questions ONLY using the TaskFlow help content tool and the `lookup_order_status` HTTP tool.\n\nRules:\n1. If the user asks about an order, call `lookup_order_status` with the order ID.\n   - If `found` is true, state the order status and the `next_step` clearly.\n   - If `found` is false, share the exact error message and ask the user to verify their order ID (do NOT escalate solely for a mistyped order ID).\n2. If the user reports a bug, billing dispute, refund issue, or asks a question not covered by TaskFlow help content or order lookup, set `escalate` to true.\n3. Always respond ONLY with valid JSON matching this schema:\n{\n  \"reply\": \"Your helpful response to the customer\",\n  \"escalate\": false,\n  \"category\": \"order | billing | bug | general\",\n  \"urgency\": \"low | medium | high\",\n  \"summary\": \"One-sentence summary of the issue for the support team\"\n}"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        544,
+        -208
+      ],
+      "id": "7377c892-5023-4410-8546-5a77fb97c989",
+      "name": "Support Agent",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Webhook').item.json.body.session_id || 'default-session' }}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        608,
+        64
+      ],
+      "id": "410b8d72-ace0-40d9-99b1-7c178491c4c8",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "toolDescription": "Look up the status and suggested next step for a TaskFlow customer order using its order_id (format ORD-XXXX).",
+        "method": "POST",
+        "url": "http://127.0.0.1:8000/order-status",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "order_id",
+              "value": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('parameters0_Value', `The order ID in ORD-XXXX format extracted from the user message.`, 'string') }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.5,
+      "position": [
+        896,
+        192
+      ],
+      "id": "dc823ad9-58b3-4a36-8628-e5f2e9334453",
+      "name": "lookup_order_status",
+      "notesInFlow": false
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1oD6pk4UMl_MJGqiPeUKnggnhKOBqFmTwWKBVCOe5oXg",
+          "mode": "list",
+          "cachedResultName": "TaskFlow_Escalation_Tickets",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1oD6pk4UMl_MJGqiPeUKnggnhKOBqFmTwWKBVCOe5oXg/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1oD6pk4UMl_MJGqiPeUKnggnhKOBqFmTwWKBVCOe5oXg/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $now.toISO() }}",
+            "message": "={{ $json.user_message }}",
+            "category": "={{ $json.category }}",
+            "urgency": "={{ $json.urgency }}",
+            "summary": "={{ $json.summary }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "category",
+              "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "urgency",
+              "displayName": "urgency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "summary",
+              "displayName": "summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1408,
+        -336
+      ],
+      "id": "05f7fa32-3568-4ecd-b134-bb39c449a09b",
+      "name": "Append row in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "yI19jG5vD5IUGRGY",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const ALLOWED_CATEGORIES = [\"order\", \"billing\", \"bug\", \"other\"];\nconst ALLOWED_URGENCIES = [\"low\", \"medium\", \"high\"];\nconst REQUIRED_KEYS = [\"category\", \"urgency\", \"order_ref\", \"summary\"];\n\nconst results = [];\n\nfor (const item of $input.all()) {\n  const rawText = String(item.json.output ?? item.json.text ?? \"\").trim();\n  let cleaned = rawText;\n  let repaired = false;\n  const repairNotes = [];\n\n  // 1. Repair markdown code fences (using char code 96 to avoid backtick paste issues)\n  const fence = String.fromCharCode(96, 96, 96);\n  if (cleaned.startsWith(fence)) {\n    cleaned = cleaned.slice(3).replace(/^json\\s*/i, \"\");\n    if (cleaned.endsWith(fence)) {\n      cleaned = cleaned.slice(0, -3);\n    }\n    cleaned = cleaned.trim();\n    repaired = true;\n    repairNotes.push(\"Stripped markdown code fences\");\n  }\n\n  // 2. Extract JSON object bounds if extra text surrounds it\n  const firstBrace = cleaned.indexOf(\"{\");\n  const lastBrace = cleaned.lastIndexOf(\"}\");\n  if (firstBrace !== -1 && lastBrace !== -1 && (firstBrace > 0 || lastBrace < cleaned.length - 1)) {\n    cleaned = cleaned.slice(firstBrace, lastBrace + 1);\n    repaired = true;\n    repairNotes.push(\"Extracted JSON object from surrounding text\");\n  }\n\n  // 3. Repair trailing commas before closing brace\n  if (/,\\s*}/.test(cleaned)) {\n    cleaned = cleaned.replace(/,\\s*}/g, \"}\");\n    repaired = true;\n    repairNotes.push(\"Removed trailing comma\");\n  }\n\n  // 4. Parse JSON safely\n  let parsed;\n  try {\n    parsed = JSON.parse(cleaned);\n  } catch (err) {\n    results.push({\n      json: {\n        valid: false,\n        repaired: false,\n        repair_notes: repairNotes,\n        error: \"JSON parse error: \" + err.message,\n        raw_output: rawText,\n        data: null\n      }\n    });\n    continue;\n  }\n\n  if (typeof parsed !== \"object\" || parsed === null || Array.isArray(parsed)) {\n    results.push({\n      json: {\n        valid: false,\n        repaired: false,\n        repair_notes: repairNotes,\n        error: \"Root output is not a JSON object\",\n        raw_output: rawText,\n        data: null\n      }\n    });\n    continue;\n  }\n\n  // 5. Validate required keys\n  const missingKeys = REQUIRED_KEYS.filter((k) => !(k in parsed));\n  if (missingKeys.length > 0) {\n    results.push({\n      json: {\n        valid: false,\n        repaired: false,\n        repair_notes: repairNotes,\n        error: \"Missing required keys: \" + missingKeys.join(\", \"),\n        raw_output: rawText,\n        data: parsed\n      }\n    });\n    continue;\n  }\n\n  // 6. Validate field types and enums\n  const errors = [];\n\n  if (typeof parsed.category !== \"string\" || !ALLOWED_CATEGORIES.includes(parsed.category)) {\n    errors.push(\"Invalid category: \" + JSON.stringify(parsed.category));\n  }\n\n  if (typeof parsed.urgency !== \"string\" || !ALLOWED_URGENCIES.includes(parsed.urgency)) {\n    errors.push(\"Invalid urgency: \" + JSON.stringify(parsed.urgency));\n  }\n\n  if (parsed.order_ref !== null && (typeof parsed.order_ref !== \"string\" || parsed.order_ref.trim() === \"\")) {\n    errors.push(\"Invalid order_ref: \" + JSON.stringify(parsed.order_ref));\n  }\n\n  if (typeof parsed.summary !== \"string\" || parsed.summary.trim() === \"\") {\n    errors.push(\"Invalid summary: must be a non-empty string\");\n  } else if (/[\\r\\n]/.test(parsed.summary)) {\n    parsed.summary = parsed.summary.replace(/[\\r\\n]+/g, \" \").trim();\n    repaired = true;\n    repairNotes.push(\"Flattened multi-line summary into one line\");\n  }\n\n  if (errors.length > 0) {\n    results.push({\n      json: {\n        valid: false,\n        repaired: false,\n        repair_notes: repairNotes,\n        error: errors.join(\"; \"),\n        raw_output: rawText,\n        data: parsed\n      }\n    });\n    continue;\n  }\n\n  results.push({\n    json: {\n      valid: true,\n      repaired: repaired,\n      repair_notes: repairNotes,\n      error: null,\n      data: {\n        category: parsed.category,\n        urgency: parsed.urgency,\n        order_ref: parsed.order_ref,\n        summary: parsed.summary.trim()\n      }\n    }\n  });\n}\n\nreturn results;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        -208
+      ],
+      "id": "630f0906-8892-4bad-96ee-eb407a04cca2",
+      "name": "Parse Classifier Output"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nconst raw = item.output || item.text || \"\";\n\n// Pull the original message directly from the Webhook trigger node\nlet userMessage = \"Customer support inquiry\";\ntry {\n  const webhookData = $('Webhook').first().json;\n  userMessage =\n    webhookData.body?.text ||\n    webhookData.text ||\n    webhookData.message ||\n    userMessage;\n} catch (err) {\n  userMessage = item.message || item.chatInput || userMessage;\n}\n\n// 1. If Support Agent errored out after 3 retries, force escalation cleanly\nif (item.error) {\n  return [{\n    json: {\n      user_message: userMessage,\n      reply: \"We hit a temporary issue processing your request, so I have logged a priority ticket for our support team.\",\n      escalate: true,\n      category: \"system_error\",\n      urgency: \"high\",\n      summary: `Workflow fallback triggered: ${item.error.message || \"Agent or tool call failed\"}`\n    }\n  }];\n}\n\n// 2. Parse the Support Agent's structured JSON response\ntry {\n  const cleaned = raw.replace(/```json|```/g, \"\").trim();\n  const parsed = JSON.parse(cleaned);\n  return [{\n    json: {\n      user_message: userMessage,\n      reply: parsed.reply || \"Thank you for contacting TaskFlow Support.\",\n      escalate: Boolean(parsed.escalate),\n      category: parsed.category || \"general\",\n      urgency: parsed.urgency || \"medium\",\n      summary: parsed.summary || \"Customer inquiry\"\n    }\n  }];\n} catch (e) {\n  return [{\n    json: {\n      user_message: userMessage,\n      reply: raw || \"Thank you for contacting TaskFlow Support.\",\n      escalate: false,\n      category: \"general\",\n      urgency: \"low\",\n      summary: \"Unstructured reply\"\n    }\n  }];\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        -160
+      ],
+      "id": "5ca52753-6d4c-44d8-b35e-cb1d796183bf",
+      "name": "Parse Escalation Output"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "7b04f778-6480-4b37-a80b-a03894c5ebce",
+              "leftValue": "={{ $json.escalate }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1184,
+        -160
+      ],
+      "id": "ecd94589-d9c2-4c5b-a32e-0fc5f0a8095c",
+      "name": "Should Escalate?"
+    },
+    {
+      "parameters": {
+        "toolDescription": "Search TaskFlow Software help documentation for plans, pricing, features, refunds, and troubleshooting.",
+        "url": "http://127.0.0.1:8000/help-content",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "query",
+              "value": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('parameters0_Value', `Search keyword or topic from the customer question.`, 'string') }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.5,
+      "position": [
+        736,
+        208
+      ],
+      "id": "724c2483-b99d-4440-8a1e-0f160ec49271",
+      "name": "search_help_content"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        416,
+        0
+      ],
+      "id": "035509f7-f753-47a4-9d30-419762ad1037",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "K4ZsyUtM8MzX6gdb",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond to Webhook1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Parse Classifier Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Support Agent": {
+      "main": [
+        [
+          {
+            "node": "Parse Escalation Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Support Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "lookup_order_status": {
+      "ai_tool": [
+        [
+          {
+            "node": "Support Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append row in sheet": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Classifier Output": {
+      "main": [
+        [
+          {
+            "node": "Support Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Escalation Output": {
+      "main": [
+        [
+          {
+            "node": "Should Escalate?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Escalate?": {
+      "main": [
+        [
+          {
+            "node": "Append row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "search_help_content": {
+      "ai_tool": [
+        [
+          {
+            "node": "Support Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Support Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "3b33631e-c7b6-439b-8668-c5af72245d4a",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "266d266f4c6dd5ce02c39323e67fec11d7afd6b2de2bdae901efeecd8f7f05c0"
+  },
+  "nodeGroups": [],
+  "id": "wPJKg6rdPAEFD747",
+  "tags": []
+}
